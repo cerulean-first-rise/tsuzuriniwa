@@ -144,7 +144,7 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 	await tap("美咲");
 	await fill("内部管理名", "内部名変更");
 	await fill("標準表示名", "変更");
-	await fill("別名（1行に1つ）", "新しい別名");
+	await p.getByRole("textbox", { name: "別名（1行に1つ）" }).fill("新しい別名");
 	await tap("人物を更新");
 	await tap("‹ 章一覧");
 	for (const visible of [false, true]) {
