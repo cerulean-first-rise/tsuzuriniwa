@@ -38,7 +38,21 @@ export type Block = {
 	manual: boolean;
 	dialogue: null | { person: string; face: string; name: string };
 };
+export type PresetSlot = {
+	column: number;
+	row: number;
+	name: string;
+	category: string;
+};
+export type Preset = Entry & {
+	cols: number;
+	rows: number;
+	slots: PresetSlot[];
+	createdAt: number;
+	updatedAt: number;
+};
 export type Work = {
+	presets: Preset[];
 	id: string;
 	title: string;
 	revision: number;
@@ -64,6 +78,7 @@ export function create(title: string): Work {
 		people: [],
 		images: [],
 		faces: [],
+		presets: [],
 		categories: [],
 	};
 }
@@ -113,6 +128,7 @@ export function validate(w: Work, blocks: Block[]) {
 		...w.images,
 		...w.categories,
 		...w.faces,
+		...w.presets,
 	]) {
 		ensure(
 			e.workId === w.id && !keys.has(e.id) && e.name.trim(),
@@ -123,6 +139,7 @@ export function validate(w: Work, blocks: Block[]) {
 	w.chapters.forEach((c, i) => {
 		ensure(c.sortOrder === i);
 	});
+	for (const preset of w.presets) checkPreset(w, preset);
 	for (const a of w.images) region(a, 0, 0);
 	const category = (key: string, type: string) =>
 		!key || w.categories.some((x) => x.id === key && x.type === type);
@@ -323,3 +340,83 @@ export const merge = (a: Block, b: Block) => ({
 	...a,
 	rawText: [a.rawText, b.rawText].filter(Boolean).join("\n"),
 });
+
+export function checkPreset(w: Work, p: Preset) {
+	ensure(p.workId === w.id && p.name.trim(), "プリセット名を入力してください");
+	ensure(
+		!w.presets.some((x) => x.id !== p.id && x.name === p.name.trim()),
+		"同じプリセット名があります",
+	);
+	ensure(
+		Number.isSafeInteger(p.cols) &&
+			Number.isSafeInteger(p.rows) &&
+			p.cols > 0 &&
+			p.rows > 0 &&
+			Number.isSafeInteger(p.cols * p.rows),
+		"列・行に正の整数を指定してください",
+	);
+	ensure(p.slots.length, "表情名を1件以上入力してください");
+	const cells = new Set<string>(),
+		names = new Set<string>();
+	for (const { column, row, name, category } of p.slots) {
+		const cell = `${column}:${row}`;
+		ensure(
+			Number.isInteger(column) &&
+				Number.isInteger(row) &&
+				column >= 0 &&
+				row >= 0 &&
+				column < p.cols &&
+				row < p.rows &&
+				!cells.has(cell),
+			"マスの重複または範囲外です",
+		);
+		ensure(
+			name.trim() && !names.has(name.trim()),
+			`表情名が空欄または重複しています：${name}`,
+		);
+		ensure(
+			!category ||
+				w.categories.some((c) => c.type === "表情" && c.id === category),
+			"表情カテゴリを確認してください",
+		);
+		cells.add(cell);
+		names.add(name.trim());
+	}
+}
+export function applyPreset(
+	w: Work,
+	key: string,
+	image: string,
+	person: string,
+): Work {
+	const p = w.presets.find((x) => x.id === key),
+		a = w.images.find((x) => x.id === image);
+	ensure(
+		p && a && w.people.some((x) => x.id === person),
+		"プリセット・元画像・人物を選択してください",
+	);
+	checkPreset(w, p);
+	ensure(
+		p.cols === a.cols && p.rows === a.rows,
+		"画像とプリセットの列・行が一致しません",
+	);
+	const names = new Set(
+		w.faces.filter((x) => x.person === person).map((x) => x.name.trim()),
+	);
+	const conflicts = p.slots.filter((x) => names.has(x.name.trim()));
+	ensure(
+		!conflicts.length,
+		"同名の表情があるため一括登録を中止しました：" +
+			conflicts.map((x) => x.name).join("、"),
+	);
+	const added = p.slots.map((x) => ({
+		workId: w.id,
+		id: id(),
+		person,
+		image,
+		category: x.category,
+		name: x.name.trim(),
+		rect: region(a, x.column, x.row),
+	}));
+	return { ...w, faces: [...w.faces, ...added] };
+}

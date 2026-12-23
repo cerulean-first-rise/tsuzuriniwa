@@ -47,23 +47,13 @@ function Text({ raw }: { raw: string }) {
 		</span>
 	);
 }
-function Story({
-	s,
-	b,
-	reader = false,
-}: {
-	s: Session;
-	b: Block;
-	reader?: boolean;
-}) {
+function Story({ s, b }: { s: Session; b: Block }) {
 	const d = b.dialogue;
 	return (
 		<span className="story">
 			{d && <Portrait s={s} face={d.face} />}
 			<span>
-				{d?.name && (!reader || s.work.show) && (
-					<b className="name">{d.name}</b>
-				)}
+				{d?.name && s.work.show && <b className="name">{d.name}</b>}
 				<Text raw={b.rawText} />
 			</span>
 		</span>
@@ -319,14 +309,14 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 					disabled={modal || (!s.past.length && !s.draft)}
 					onClick={() => history(false)}
 				>
-					↶ Undo
+					元に戻す
 				</button>
 				<button
 					type="button"
 					disabled={(modal && !restored) || !!s.draft || !s.future.length}
 					onClick={() => history(true)}
 				>
-					↷ Redo
+					やり直す
 				</button>
 				<button
 					type="button"
@@ -350,6 +340,29 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 				const active = editing && saved.id === current?.id;
 				const b = active ? (s.draft ?? saved) : saved,
 					d = b.dialogue;
+				const faceActions = !modal && b.kind === "会話" && (
+					<div className="row">
+						{d && (
+							<button type="button" onClick={() => copy(d.face)}>
+								顔グラをコピー
+							</button>
+						)}
+						{copied && (
+							<button
+								type="button"
+								onClick={() =>
+									s.run(async () => {
+										const target = s.blocks[i];
+										await s.replace(assign(s.work, s.all, target, copied));
+										edit(active);
+									})
+								}
+							>
+								貼り付け
+							</button>
+						)}
+					</div>
+				);
 				const p = s.work.people.find((x) => x.id === d?.person);
 				function move(delta: number) {
 					change((list) => {
@@ -396,6 +409,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 								/>
 							) : (
 								<fieldset disabled={modal}>
+									<small>ブロック種別</small>
 									<div className="row">
 										{(["未設定", "地の文", "会話"] as Kind[]).map((kind) => (
 											<button
@@ -416,7 +430,8 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 										))}
 									</div>
 									{b.kind === "会話" && (
-										<>
+										<section className="face-settings">
+											<small>顔グラ設定</small>
 											<button
 												type="button"
 												className="facebtn"
@@ -426,6 +441,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 												{d && <Portrait s={s} face={d.face} />}{" "}
 												{d ? "顔グラ変更" : "＋ 顔グラ未設定"}
 											</button>
+											{faceActions}
 											{d && p && (
 												<>
 													<label>
@@ -458,7 +474,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 													)}
 												</>
 											)}
-										</>
+										</section>
 									)}
 									<textarea
 										aria-label="本文"
@@ -551,35 +567,11 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 										className="wide"
 										onClick={() => s.run(() => edit(false))}
 									>
-										編集を終える
+										編集を閉じる
 									</button>
 								</fieldset>
 							)}
-							{!modal && b.kind === "会話" && (
-								<div className="row">
-									{d && (
-										<button type="button" onClick={() => copy(d.face)}>
-											顔グラをコピー
-										</button>
-									)}
-									{copied && (
-										<button
-											type="button"
-											onClick={() =>
-												s.run(async () => {
-													const target = s.blocks[i];
-													await s.replace(
-														assign(s.work, s.all, target, copied),
-													);
-													edit(active);
-												})
-											}
-										>
-											貼り付け
-										</button>
-									)}
-								</div>
-							)}
+							{!active && faceActions}
 						</article>
 						{insert === i + 1 && <div id="insert">{panel}</div>}
 					</div>
@@ -706,11 +698,11 @@ export function Reader({ s, back }: { s: Session; back: () => void }) {
 										toggle(false);
 									}}
 								>
-									<Story reader b={b} s={s} />
+									<Story b={b} s={s} />
 								</button>
 							))
 						) : (
-							<Story reader b={current} s={s} />
+							<Story b={current} s={s} />
 						)}
 					</div>
 					{!scroll && (

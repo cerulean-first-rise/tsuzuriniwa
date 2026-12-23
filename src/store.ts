@@ -9,6 +9,16 @@ import {
 } from "./domain";
 export const db = new Dexie("tsuzuriniwa");
 db.version(1).stores({ works: "id", blocks: "id,workId", assets: "id,workId" });
+db.version(2)
+	.stores({ works: "id" })
+	.upgrade((tx) =>
+		tx
+			.table("works")
+			.toCollection()
+			.modify((w) => {
+				w.presets ??= [];
+			}),
+	);
 const works = db.table<Work, string>("works"),
 	rows = db.table<Block, string>("blocks");
 export const assets = db.table<

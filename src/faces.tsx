@@ -1,3 +1,4 @@
+import { Presets } from "./presets";
 import { useState, useRef, useEffect, type ReactNode } from "react";
 import { type Session, assets } from "./store";
 import {
@@ -210,11 +211,19 @@ export function Library({ s }: { s: Session }) {
 			</details>
 			<section className="card">
 				<h2>人物</h2>
+				<label>
+					人物カテゴリ
+					<select value={cat} onChange={(e) => tag(e.target.value)}>
+						<option value="">未分類</option>
+						<Options items={categories(w, "人物")} />
+					</select>
+				</label>
 				<Filter label="人物" items={w.people} cats={categories(w, "人物")}>
 					{(x) => (
 						<button
 							type="button"
 							key={x.id}
+							aria-pressed={key === x.id}
 							onClick={() => {
 								const p = w.people.find((v) => v.id === x.id);
 								if (!p) return;
@@ -249,13 +258,7 @@ export function Library({ s }: { s: Session }) {
 						onChange={(e) => rename(e.target.value)}
 					/>
 				</label>
-				<label>
-					人物カテゴリ
-					<select value={cat} onChange={(e) => tag(e.target.value)}>
-						<option value="">未分類</option>
-						<Options items={categories(w, "人物")} />
-					</select>
-				</label>
+
 				<button
 					className="primary"
 					type="button"
@@ -373,6 +376,31 @@ export function Library({ s }: { s: Session }) {
 			</section>
 			<section className="card">
 				<h2>表情</h2>
+				<label>
+					表情カテゴリ（個別登録用）
+					<select value={label} onChange={(e) => groupFace(e.target.value)}>
+						<option value="">未分類</option>
+						<Options items={categories(w, "表情")} />
+					</select>
+				</label>
+				<label>
+					人物を選択
+					<select value={person} onChange={(e) => choose(e.target.value)}>
+						<Options items={w.people} />
+					</select>
+				</label>
+				<Filter
+					label="表情"
+					items={w.faces.filter((f) => f.person === person)}
+					cats={categories(w, "表情")}
+				>
+					{(f) => (
+						<span key={f.id}>
+							<Portrait s={s} face={f.id} />
+							{f.name}
+						</span>
+					)}
+				</Filter>
 				{a ? (
 					<>
 						<select
@@ -383,7 +411,11 @@ export function Library({ s }: { s: Session }) {
 								point([0, 0]);
 							}}
 						>
-							<Options items={w.images} />
+							{w.images.map((img, i) => (
+								<option key={img.id} value={img.id}>
+									{i + 1}. {img.name}（{img.cols}×{img.rows}）
+								</option>
+							))}
 						</select>
 						<button
 							type="button"
@@ -444,24 +476,15 @@ export function Library({ s }: { s: Session }) {
 				) : (
 					<small>画像がありません</small>
 				)}
-				<label>
-					人物を選択
-					<select value={person} onChange={(e) => choose(e.target.value)}>
-						<Options items={w.people} />
-					</select>
-				</label>
+
+				<Presets s={s} image={a} person={person} />
+				<h3>1マスずつ登録</h3>
 				<input
 					placeholder="表情名"
 					value={expression}
 					onChange={(e) => title(e.target.value)}
 				/>
-				<label>
-					表情カテゴリ
-					<select value={label} onChange={(e) => groupFace(e.target.value)}>
-						<option value="">未分類</option>
-						<Options items={categories(w, "表情")} />
-					</select>
-				</label>
+
 				<button
 					type="button"
 					className="primary"
@@ -483,18 +506,6 @@ export function Library({ s }: { s: Session }) {
 				>
 					表情を登録
 				</button>
-				<Filter
-					label="表情"
-					items={w.faces.filter((f) => f.person === person)}
-					cats={categories(w, "表情")}
-				>
-					{(f) => (
-						<span key={f.id}>
-							<Portrait s={s} face={f.id} />
-							{f.name}
-						</span>
-					)}
-				</Filter>
 			</section>
 		</>
 	);
@@ -532,7 +543,7 @@ export function Picker({
 				<div className="story">
 					{f && <Portrait s={s} face={f.id} />}
 					<span className="text">
-						<b className="name">{next?.dialogue?.name}</b>
+						{w.show && <b className="name">{next?.dialogue?.name}</b>}
 						{b.rawText}
 					</span>
 				</div>

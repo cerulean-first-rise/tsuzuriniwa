@@ -15,7 +15,7 @@ test("AT-B03/B05/B09/B18/B19/T03/T12/T13 入力パネル再利用、端点、複
 	const long = "長い文章\n".repeat(400);
 	await tap("空ブロック追加");
 	await area.fill(long);
-	await tap("編集を終える");
+	await tap("編集を閉じる");
 	{
 		const text = " 　 \n\t";
 		await tap("＋ 原稿を貼り付け");
@@ -157,7 +157,9 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 		await check.click();
 		await expect(check).toBeChecked({ checked: visible });
 		await p.getByRole("button", { name: /後章/ }).click();
-		await expect(p.locator("article .name")).toHaveText("謎の少女");
+		await expect(p.locator("article .name")).toHaveCount(visible ? 1 : 0);
+		if (visible)
+			await expect(p.locator("article .name")).toHaveText("謎の少女");
 		await tap("読者画面");
 		await expect(p.locator(".portrait")).toHaveCount(1);
 		await expect(p.locator("rt")).toHaveText("つき");
