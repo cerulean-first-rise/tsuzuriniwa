@@ -59,8 +59,10 @@ export function parse(raw:string){
 const tokens:Token[]=[]
 let pos=0
 const plain=(end:number)=>{if(end>pos)tokens.push({start:pos,end,text:raw.slice(pos,end)})}
-for(const m of raw.matchAll(/《《([^《》]+)》》|(?:｜([^｜《》]+)|([\p{Script=Han}々]+))《([^《》]+)》/gu)){
+for(const m of raw.matchAll(/《《([^《》]+)》》|(?:｜([^｜《》]+)|(?<![\p{Script=Han}々])([\p{Script=Han}々]+))《([^《》]+)》/gu)){
 const start=m.index??0
+// Keep nested or half-closed markup literal instead of interpreting its inner fragment.
+if(raw[start-1]==="《"||raw[start+m[0].length]==="》")continue
 plain(start);pos=start+m[0].length
 tokens.push({start,end:pos,text:m[1]??m[2]??m[3],dots:!!m[1],reading:m[4]})
 }
@@ -70,6 +72,11 @@ export const segmenter=new Intl.Segmenter("ja",{granularity:"grapheme"})
 export function decorate(raw:string,t:Token,mode:"ルビ"|"傍点"|"削除",reading:string){
 const before=raw.slice(t.start,t.end)
 ensure(before===t.text||parse(raw).some(x=>x.start===t.start&&x.end===t.end&&x.text===t.text&&(x.reading||x.dots)),"既存の装飾と重なっています")
+if(!t.reading&&!t.dots){
+ensure(!parse(raw).some(x=>(x.reading||x.dots)&&x.start<t.end&&x.end>t.start),"既存の装飾と重なっています")
+const segments=segmenter.segment(raw)
+ensure(t.start<t.end&&segments.containing(t.start)?.index===t.start&&(t.end===raw.length||segments.containing(t.end)?.index===t.end),"文字の境界を選んでください")
+}
 if(mode!=="削除")ensure(!/[｜《》\n]/.test(t.text),"改行や装飾記号を含まない範囲を選んでください")
 if(mode==="ルビ")ensure(reading.trim()&&!/[｜《》\n]/.test(reading),"読みを入力してください（装飾記号・改行は不可）")
 const mark=t.reading&&!before.startsWith("｜")?"":"｜"

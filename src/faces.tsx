@@ -123,6 +123,7 @@ useEffect(()=>{document.body.style.overflow="hidden";return ()=>{document.body.s
 return <div className="shade"><button type="button" aria-label="閉じる" className="backdrop" onClick={close}/>
 <section className="sheet" aria-label="顔グラ選択">
 <div className="story">{f&&<Portrait s={s} face={f.id}/>}<span className="text"><b className="name">{next?.dialogue?.name}</b>{b.rawText}</span></div>
+{!w.faces.some(x=>x.person===person)&&<small>章一覧の「人物・顔グラ管理」で人物と表情を登録してください。</small>}
 <Filter items={w.people} cats={categories(w,"人物")} label="人物">{x=><button key={x.id} type="button" aria-pressed={person===x.id} onClick={()=>{choose(x.id);select(w.faces.find(v=>v.person===x.id)?.id)}}>{x.name}</button>}</Filter>
 <Filter items={w.faces.filter(x=>x.person===person)} cats={categories(w,"表情")} label="表情">{x=><button key={x.id} type="button" aria-label={x.name} aria-pressed={x.id===key} onClick={()=>select(x.id)}><Portrait s={s} face={x.id}/>{x.name}</button>}</Filter>
 <div className="row"><button type="button" onClick={close}>キャンセル</button>{b.dialogue&&<button type="button" onClick={()=>save({...b,dialogue:null})}>設定解除</button>}<button className="primary" type="button" disabled={!next} onClick={()=>next&&save(next)}>完了</button></div>

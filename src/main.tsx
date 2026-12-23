@@ -19,7 +19,7 @@ async function request(action:()=>Promise<void>){
 wait(true);fail("")
 try{await action()}catch(e){fail(e instanceof Error?e.message:"データベースを開けません")}finally{wait(false)}
 }
-function home(){return request(async()=>{itemsSet(await list());set(undefined);go("章一覧");edit(false)})}
+function home(){return request(async()=>{itemsSet(await list());set(undefined);go("章一覧");edit(false);window.scrollTo(0,0)})}
 useEffect(()=>{list().then(itemsSet).catch(e=>fail(String(e)))},[])
 async function enter(key:string,resume=false){
 const session=await openWork(key,render)
@@ -29,7 +29,7 @@ const target=session.all.find(b=>b.id===session.work.position?.block)??session.c
 await session.select(target?.chapter??chapter.id,target?.id)
 go("編集");edit(!!target);jump(target?.id)
 }
-set(session)
+set(session);if(!resume)window.scrollTo(0,0)
 }
 return <main>
 {error&&<aside role="alert">読み込み・保存失敗　{error}<button type="button" onClick={()=>{fail("");if(!items)void home()}}>再試行</button></aside>}
@@ -54,7 +54,7 @@ const w=create(title);await addWork(w);type("");itemsSet([w,...items]);await ent
 <button type="button" onClick={s.retry??(()=>s.run(()=>{}))}>再試行</button>
 <button type="button" onClick={()=>{s.error="";s.status=s.draft?"未保存":"保存済み";render()}}>閉じる</button></aside>}
 <fieldset disabled={s.busy||loading}>
-{page==="章一覧"?<Chapters s={s} go={p=>{edit(false);go(p)}}/>:page==="素材"?<Library s={s}/>:page==="編集"?<Editor lock={lock} s={s} editing={editing} edit={edit} read={()=>go("読者")}/>:<Reader s={s} back={()=>{go("編集");jump(s.current?.id)}}/>}
+{page==="章一覧"?<Chapters s={s} go={p=>{edit(false);go(p);window.scrollTo(0,0)}}/>:page==="素材"?<Library s={s}/>:page==="編集"?<Editor lock={lock} s={s} editing={editing} edit={edit} read={()=>go("読者")}/>:<Reader s={s} back={()=>{go("編集");jump(s.current?.id)}}/>}
 </fieldset></>}
 </main>
 }

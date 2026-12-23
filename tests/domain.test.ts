@@ -83,3 +83,19 @@ expect(save.mock.calls.map(([b])=>b.rawText)).toEqual(["A","C"])
 expect(s.status).toBe("保存済み")
 }finally{vi.useRealTimers()}
 })
+test("AT-N02/N05/C03 コピー先で先行表示名を解決する",()=>{
+const other={...p,id:"other",name:"拓也",standard:"拓也"}
+const f2={...f,person:other.id,id:"f2"}
+const work={...w,people:[p,other],faces:[f,f2]}
+const a={...talk,id:"a",dialogue:{person:other.id,face:f2.id,name:"旅人"}}
+const b={...talk,id:"next",dialogue:null}
+expect(assign(work,[talk,a,b],b,f).dialogue?.name).toBe("少女")
+expect(assign(work,[a,talk],talk,f2).dialogue?.name).toBe("旅人")
+expect(assign(work,[talk,a],a,f2).dialogue?.name).toBe("旅人")
+})
+test("AT-T13/14 装飾済み範囲と結合文字の途中を拒否",()=>{
+const raw="月《つき》"
+expect(()=>decorate(raw,{start:0,end:1,text:"月"},"傍点","")).toThrow()
+expect(()=>decorate("か\u3099",{start:0,end:1,text:"か"},"傍点","")).toThrow()
+expect(parse("《《月《つき》》》")).toEqual([{start:0,end:9,text:"《《月《つき》》》"}])
+})

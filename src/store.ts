@@ -23,6 +23,7 @@ validate(w,[])
 await works.add(w)
 }
 export class Session{
+copied?:string
 past:Change[]=[]
 future:Change[]=[]
 draft?:Block
@@ -37,6 +38,8 @@ get chapter(){return this.work.position?.chapter??this.work.chapters[0].id}
 get blocks(){return this.all.filter(b=>b.chapter===this.chapter)}
 get current(){return this.blocks.find(b=>b.id===this.work.position?.block)??this.blocks[Math.min(this.work.position?.index??0,this.blocks.length-1)]}
 async write(w:Work,remove:Block[]=[],put:Block[]=[],blob?:Blob,content=true){
+ensure(w.id===this.work.id&&w.revision===this.work.revision)
+ensure(w.images.length===this.work.images.length+(blob?1:0))
 const removed=new Set(remove.map(x=>x.id))
 const all=order(w,[...this.all.filter(x=>!removed.has(x.id)),...put])
 validate(w,all)
@@ -44,7 +47,7 @@ const bytes=await blob?.arrayBuffer()
 const next={...w,revision:w.revision+1,updated:content?Date.now():w.updated}
 await db.transaction("rw",works,rows,assets,async()=>{
 const old=await works.get(w.id)
-ensure(old&&old.revision===w.revision,"作品が別画面で変更されました。入力を控えて再読み込みしてください")
+ensure(old&&old.revision===w.revision&&old.id===w.id,"作品が別画面で変更されました。入力を控えて再読み込みしてください")
 const saved=await rows.bulkGet(remove.map(b=>b.id))
 ensure(saved.every((b,i)=>b&&JSON.stringify(b)===JSON.stringify(remove[i])),"履歴と保存内容が一致しません")
 if(blob&&bytes){
@@ -90,9 +93,9 @@ const next=this.blocks,i=next.findIndex(x=>x.id===b.id)
 ensure(i>=0);next[i]=b;return this.edit(next,i)
 }
 input(b:Block){
-this.draft=b;this.status="未保存";this.render()
+this.error="";this.retry=undefined;this.draft=b;this.status="未保存";this.render()
 clearTimeout(this.timer)
-this.timer=setTimeout(()=>{if(!this.busy&&!this.error)this.flush().catch(()=>{})},500)
+this.timer=setTimeout(()=>{if(!this.busy&&!this.error)this.flush().catch(()=>{this.retry=()=>this.run(()=>{});this.render()})},500)
 }
 fail(e:unknown){
 this.error=e instanceof Error?e.message:"保存できませんでした"

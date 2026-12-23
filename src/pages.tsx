@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react"
-import {type Block,blank,split,merge,parse,segmenter,decorate,type Token,type Kind} from "./domain"
+import {type Block,assign,blank,split,merge,parse,segmenter,decorate,type Token,type Kind} from "./domain"
 import type {Session} from "./store"
 import {Portrait,Picker} from "./faces"
 
@@ -49,6 +49,14 @@ export function Editor({lock,s,editing,edit,read}:Props){
 const [insert,show]=useState<number>(),[raw,type]=useState(""),[picker,pick]=useState(false),[mark,setMark]=useState(false)
 const area=useRef<HTMLTextAreaElement>(null)
 const blocks=s.blocks,current=s.current
+const copied=s.work.faces.find(f=>f.id===s.copied)
+const [long,longSet]=useState(false)
+useEffect(()=>{
+const observer=new ResizeObserver(()=>longSet(document.body.scrollHeight>innerHeight+120))
+observer.observe(document.body)
+return ()=>observer.disconnect()
+},[])
+function copy(face?:string){s.copied=face;s.render()}
 function change(action:(list:Block[])=>number,editing=true,focus=false){
 s.run(async()=>{
 const list=s.blocks,index=action(list)
@@ -116,12 +124,22 @@ change(list=>{list.splice(i-1,2,merge(list[i-1],list[i]));return i-1})
 </details>
 <button type="button" className="wide" onClick={()=>s.run(()=>edit(false))}>編集を終える</button>
 </fieldset>}
+{!modal&&b.kind==="会話"&&<div className="row">
+{d&&<button type="button" onClick={()=>copy(d.face)}>顔グラをコピー</button>}
+{copied&&<button type="button" onClick={()=>s.run(async()=>{
+const target=s.blocks[i]
+await s.replace(assign(s.work,s.all,target,copied))
+edit(active)
+})}>貼り付け</button>}
+</div>}
 </article>
 {insert===i+1&&<div id="insert">{panel}</div>}</div>
 })}
 {insert===0&&<div id="insert">{panel}</div>}
 {!modal&&<div className="row"><button className="primary" type="button" onClick={()=>s.run(()=>{show(blocks.length);jump("insert",true)})}>＋ 原稿を貼り付け</button>
 <button type="button" onClick={()=>add(blocks.length,"",true)}>空ブロック追加</button></div>}
+{!modal&&long&&<div className="ends"><button type="button" onClick={()=>window.scrollTo(0,0)}>先頭へ</button><button type="button" onClick={()=>window.scrollTo(0,document.body.scrollHeight)}>末尾へ</button></div>}
+{copied&&!modal&&<div className="clipboard row"><Portrait s={s} face={copied.id}/><span>{s.work.people.find(p=>p.id===copied.person)?.name} · {copied.name}</span><button type="button" onClick={()=>copy()}>コピー解除</button></div>}
 {picker&&<Picker s={s} close={()=>pick(false)} save={next=>update(()=>next)}/>}
 </>
 }
