@@ -131,3 +131,61 @@ test("数千ブロックの保存と再開", async () => {
 	const reopened = await openWork(s.work.id, () => {});
 	expect(reopened.current.rawText).toBe("1999");
 });
+
+test("AT-U01〜03/B12/B17/B25 追加・割当・分割・前結合・移動・削除の全履歴", async () => {
+	const s = await setup();
+	const w = s.work;
+	const base = { workId: w.id, name: "人物", category: "" };
+	const face = {
+		...base,
+		id: "smile",
+		image: "pic",
+		person: "person",
+		rect: { x: 0, y: 0, w: 1, h: 1 },
+	};
+	await s.write(
+		{
+			...w,
+			people: [{ ...base, id: "person", aliases: [], standard: "A" }],
+			faces: [face],
+			images: [{ ...base, id: "pic", width: 1, height: 1, cols: 1, rows: 1 }],
+		},
+		[],
+		[],
+		new Blob(["test"]),
+	);
+	const states: (typeof s.all)[] = [[]];
+	async function step(rows: typeof s.all, index = 0) {
+		await s.edit(rows, index);
+		states.push(structuredClone(s.all));
+	}
+	const a = blank(w.id, s.chapter, "先頭"),
+		b = blank(w.id, s.chapter),
+		c = blank(w.id, s.chapter, "「月影」");
+	await step([a]);
+	await step([a, b], 1);
+	await step([a, c, b], 1);
+	await step([a, { ...c, kind: "会話", manual: true }, b], 1);
+	const d = assign(s.work, s.all, s.current, face);
+	await step([a, d, b], 1);
+	if (!d.dialogue) throw Error("割当失敗");
+	const named = { ...d, dialogue: { ...d.dialogue, name: "少女" } };
+	await step([a, named, b], 1);
+	await step([a, { ...named, rawText: "「月影《つきかげ》」" }, b], 1);
+	await step([named, a, b]);
+	await step([a, named, b], 1);
+	await step([a, ...split(named, 2), b], 1);
+	expect(s.blocks[2].dialogue).toBeNull();
+	expect(s.blocks[1].dialogue).toEqual(named.dialogue);
+	await step([a, merge(s.blocks[1], s.blocks[2]), b], 1);
+	await step([a, b], 1);
+	for (const state of states.slice(0, -1).reverse()) {
+		await s.history(false);
+		expect(s.all).toEqual(state);
+	}
+	for (const state of states.slice(1)) {
+		await s.history(true);
+		expect(s.all).toEqual(state);
+	}
+	expect((await openWork(w.id, () => {})).all).toEqual(s.all);
+});
