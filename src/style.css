@@ -361,6 +361,9 @@ summary {
 	max-height: 20dvh;
 	overflow: auto;
 }
+main:has(.reader) {
+	padding-bottom: 0;
+}
 .reader {
 	height: calc(100dvh - env(safe-area-inset-top));
 	display: flex;
@@ -369,6 +372,9 @@ summary {
 	gap: 10px;
 }
 .paper {
+	position: relative;
+	min-height: 0;
+	overscroll-behavior: contain;
 	flex: 1;
 	overflow: auto;
 	padding: 16px 4px;
@@ -416,9 +422,6 @@ article {
 .ends:has(+ .clipboard) {
 	bottom: calc(72px + env(safe-area-inset-bottom));
 }
-button:not(:disabled):active {
-	filter: brightness(0.93);
-}
 .chapter-card {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
@@ -431,4 +434,27 @@ button:not(:disabled):active {
 	padding: 16px;
 	margin: 0;
 	border-radius: 16px 0 0 16px;
+}
+.tools button,
+.reader-link {
+	border: 1px solid #48716f;
+	background: white;
+	color: var(--ink);
+	box-shadow: 0 2px 0 #c5d3cf;
+}
+button.reader-link {
+	border-color: var(--rust);
+	color: #913719;
+	background: #fff3ea;
+	box-shadow: 0 2px 0 #e2bda8;
+}
+.tools button:disabled {
+	opacity: 1;
+	color: #697370;
+	border-color: #d6dad7;
+	background: #eeefec;
+	box-shadow: none;
+}
+button:not(:disabled):active {
+	filter: brightness(0.93);
 }

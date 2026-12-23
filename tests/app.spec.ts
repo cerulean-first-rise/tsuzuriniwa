@@ -967,3 +967,29 @@ test("AT-W02/W05/W06/B01 空章の自動分割・原稿保持・一括履歴・�
 		F1,
 	);
 });
+
+test("AT-R09 長い章の末尾から読者画面を開いても戻るボタンが画面内に残る", async ({
+	page: p,
+}) => {
+	const { tap, paste, btn } = ui(p);
+	await p.getByPlaceholder("作品タイトル").fill("長い章");
+	await tap("＋ 作品を作成");
+	await paste(Array.from({ length: 40 }, (_, i) => `行${i}`).join("\n"));
+	await expect(p.locator("article")).toHaveCount(40);
+	const back = btn("‹ 編集に戻る");
+	for (const scroll of [false, true]) {
+		await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+		await btn("読者画面").tap();
+		await expect(back).toBeInViewport({ ratio: 1 });
+		if (scroll) {
+			await btn("スクロール表示").tap();
+			await p.locator(".paper").evaluate((el) => {
+				el.scrollTop = el.scrollHeight;
+			});
+			await expect(back).toBeInViewport({ ratio: 1 });
+		}
+		await back.tap();
+		await expect(btn("読者画面")).toBeVisible();
+		await expect(p.locator("article")).toHaveCount(40);
+	}
+});

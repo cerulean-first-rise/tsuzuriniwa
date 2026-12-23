@@ -330,7 +330,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 				</button>
 				<button
 					type="button"
-					className="primary"
+					className="reader-link"
 					disabled={modal}
 					onClick={() => s.run(read)}
 				>
@@ -662,7 +662,8 @@ export function Reader({ s, back }: { s: Session; back: () => void }) {
 		const el = box.current;
 		if (!el) return;
 		if (scroll) {
-			document.getElementById(current.id)?.scrollIntoView();
+			const target = document.getElementById(current.id);
+			if (target) el.scrollTop = target.offsetTop;
 			return;
 		}
 		el.scrollTop = 0;
@@ -675,7 +676,7 @@ export function Reader({ s, back }: { s: Session; back: () => void }) {
 	return (
 		<div className="reader">
 			<div className="row">
-				<button type="button" onClick={back}>
+				<button type="button" className="reader-link" onClick={back}>
 					‹ 編集に戻る
 				</button>
 				{current && (
