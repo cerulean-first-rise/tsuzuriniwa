@@ -199,10 +199,11 @@ type Props = {
 };
 export function Editor({ lock, s, editing, edit, read }: Props) {
 	const [insert, show] = useState<number>(),
-		[raw, type] = useState(""),
 		[picker, pick] = useState(false),
 		[mark, setMark] = useState(false);
+	const [restored, setRestored] = useState(false);
 	const area = useRef<HTMLTextAreaElement>(null);
+	const raw = s.manuscript;
 	const blocks = s.blocks,
 		current = s.current;
 	const copied = s.work.faces.find((f) => f.id === s.copied);
@@ -227,26 +228,36 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 			const list = s.blocks,
 				index = action(list);
 			await s.edit(list, index);
+			setRestored(false);
 			edit(editing);
 			show(undefined);
-			type("");
 			setMark(false);
 			jump(s.current?.id, focus);
 		});
 	}
-	function add(index: number, text: string, focus = false) {
+	function addBlank(index: number) {
 		change(
 			(list) => {
-				list.splice(index, 0, blank(s.work.id, s.chapter, text));
+				list.splice(index, 0, blank(s.work.id, s.chapter));
 				return index;
 			},
-			focus,
-			focus,
+			true,
+			true,
 		);
+	}
+	function submit() {
+		s.run(async () => {
+			await s.importManuscript(insert ?? blocks.length);
+			show(undefined);
+			setRestored(false);
+			edit(false);
+			jump(s.current?.id);
+		});
 	}
 	function history(redo: boolean) {
 		s.run(async () => {
 			await s.history(redo);
+			setRestored(!!s.manuscript);
 			edit(!!s.current);
 			jump(s.current?.id);
 		});
@@ -258,36 +269,44 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 			setMark(false);
 		});
 	}
+	const empty = !blocks.length;
 	const panel = (
 		<section className="card">
 			<label>
 				原稿
 				<textarea
+					aria-label="原稿"
 					value={raw}
 					placeholder="ここに原稿を貼り付け"
-					onChange={(e) => type(e.target.value)}
+					onChange={(e) => {
+						setRestored(false);
+						s.setManuscript(e.target.value);
+					}}
 				/>
 			</label>
 			<button
 				type="button"
 				className="primary"
-				disabled={!raw}
-				onClick={() => add(insert ?? blocks.length, raw)}
+				disabled={empty ? !raw.trim() : !raw}
+				onClick={submit}
 			>
 				ブロック化
 			</button>
-			<button
-				type="button"
-				onClick={() => {
-					show(undefined);
-					type("");
-				}}
-			>
-				キャンセル
-			</button>
+			{(!empty || raw) && (
+				<button
+					type="button"
+					onClick={() => {
+						setRestored(false);
+						show(undefined);
+						s.setManuscript("");
+					}}
+				>
+					キャンセル
+				</button>
+			)}
 		</section>
 	);
-	const modal = insert !== undefined || mark || picker;
+	const modal = insert !== undefined || mark || picker || (empty && !!raw);
 	useEffect(() => {
 		lock(modal);
 		return () => lock(false);
@@ -304,7 +323,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 				</button>
 				<button
 					type="button"
-					disabled={modal || !!s.draft || !s.future.length}
+					disabled={(modal && !restored) || !!s.draft || !s.future.length}
 					onClick={() => history(true)}
 				>
 					↷ Redo
@@ -319,8 +338,13 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 				</button>
 			</div>
 			<small>履歴はこの作品を開いている間のみ・最大50件</small>
-			{!blocks.length && (
-				<p className="empty">この章にはまだ本文がありません。</p>
+			{empty && (
+				<>
+					<small>
+						空の章では改行ごとに分割し、会話と地の文を自動判定します。空白だけの行は除きます。
+					</small>
+					{panel}
+				</>
 			)}
 			{blocks.map((saved, i) => {
 				const active = editing && saved.id === current?.id;
@@ -469,7 +493,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 										>
 											直後に原稿挿入
 										</button>
-										<button type="button" onClick={() => add(i + 1, "", true)}>
+										<button type="button" onClick={() => addBlank(i + 1)}>
 											空ブロック追加
 										</button>
 										<button
@@ -561,22 +585,24 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 					</div>
 				);
 			})}
-			{insert === 0 && <div id="insert">{panel}</div>}
+
 			{!modal && (
 				<div className="row">
-					<button
-						className="primary"
-						type="button"
-						onClick={() =>
-							s.run(() => {
-								show(blocks.length);
-								jump("insert", true);
-							})
-						}
-					>
-						＋ 原稿を貼り付け
-					</button>
-					<button type="button" onClick={() => add(blocks.length, "", true)}>
+					{!empty && (
+						<button
+							className="primary"
+							type="button"
+							onClick={() =>
+								s.run(() => {
+									show(blocks.length);
+									jump("insert", true);
+								})
+							}
+						>
+							＋ 原稿を貼り付け
+						</button>
+					)}
+					<button type="button" onClick={() => addBlank(blocks.length)}>
 						空ブロック追加
 					</button>
 				</div>

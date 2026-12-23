@@ -1,5 +1,12 @@
 import Dexie from "dexie";
-import { type Block, type Work, ensure, validate } from "./domain";
+import {
+	type Block,
+	type Work,
+	blank,
+	split,
+	ensure,
+	validate,
+} from "./domain";
 export const db = new Dexie("tsuzuriniwa");
 db.version(1).stores({ works: "id", blocks: "id,workId", assets: "id,workId" });
 const works = db.table<Work, string>("works"),
@@ -14,6 +21,7 @@ export const list = () =>
 		.toArray()
 		.then((items) => items.sort((a, b) => b.updated - a.updated));
 type Change = {
+	importedText?: string;
 	before: Block[];
 	after: Block[];
 	previous: number;
@@ -43,6 +51,31 @@ export async function addWork(w: Work) {
 }
 export class Session {
 	copied?: string;
+	manuscript = "";
+	get idleStatus() {
+		return this.draft || this.manuscript ? "未保存" : "保存済み";
+	}
+	setManuscript(value: string) {
+		this.manuscript = value;
+		// A retry belongs to the submitted text, never to a later revision.
+		this.retry = undefined;
+		this.error = "";
+		this.status = this.idleStatus;
+		this.render();
+	}
+	async importManuscript(index: number) {
+		const list = this.blocks,
+			text = this.manuscript;
+		ensure(text && (list.length || text.trim()), "原稿を入力してください");
+		const block = blank(this.work.id, this.chapter, text);
+		if (list.length) {
+			list.splice(index, 0, block);
+			await this.edit(list, index);
+		} else {
+			await this.edit(split(block), 0, text);
+		}
+		this.manuscript = "";
+	}
 	past: Change[] = [];
 	future: Change[] = [];
 	draft?: Block;
@@ -152,7 +185,7 @@ export class Session {
 			put,
 		);
 	}
-	async edit(next: Block[], index: number) {
+	async edit(next: Block[], index: number, importedText?: string) {
 		const prev = this.blocks;
 		const sorted = next.map((b, i) =>
 			b.sortOrder === i ? b : { ...b, sortOrder: i },
@@ -160,6 +193,7 @@ export class Session {
 		const now = new Set(sorted),
 			was = new Set(prev);
 		const change = {
+			importedText,
 			previous: this.current?.sortOrder ?? index,
 			chapter: this.chapter,
 			index,
@@ -181,6 +215,7 @@ export class Session {
 		await this.apply(change, !redo);
 		from.pop();
 		to.push(change);
+		this.manuscript = redo ? "" : (change.importedText ?? "");
 	}
 	replace(b: Block) {
 		const next = this.blocks,
@@ -222,7 +257,7 @@ export class Session {
 					await this.replace(b);
 					if (this.draft === b) this.draft = undefined;
 				}
-				this.status = "保存済み";
+				this.status = this.idleStatus;
 			} catch (e) {
 				this.fail(e);
 				throw e;
@@ -244,7 +279,7 @@ export class Session {
 			await this.flush();
 			this.status = "保存中";
 			await action();
-			this.status = "保存済み";
+			this.status = this.idleStatus;
 		} catch (e) {
 			this.retry = () => this.run(this.draft ? () => {} : action);
 			this.fail(e);

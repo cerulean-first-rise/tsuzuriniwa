@@ -95,6 +95,7 @@ function App() {
 										type("");
 										itemsSet([w, ...items]);
 										await enter(w.id);
+										go("編集");
 									});
 								}}
 							>
@@ -180,7 +181,7 @@ function App() {
 								type="button"
 								onClick={() => {
 									s.error = "";
-									s.status = s.draft ? "未保存" : "保存済み";
+									s.status = s.idleStatus;
 									render();
 								}}
 							>
@@ -244,7 +245,7 @@ function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
 				</label>
 			</div>
 			{w.chapters.map((c) => (
-				<div key={c.id} className="card row">
+				<div key={c.id} className="card chapter-card">
 					<button
 						type="button"
 						className="link"

@@ -11,9 +11,13 @@ test("AT-B03/B05/B09/B18/B19/T03/T12/T13 入力パネル再利用、端点、複
 	await expect(p.getByText(/まだ作品がありません/)).toBeVisible();
 	await p.getByPlaceholder("作品タイトル").fill("原稿");
 	await tap("＋ 作品を作成");
-	await p.getByRole("button", { name: /無題の章/ }).click();
+	await expect(p.getByLabel("原稿", { exact: true })).toBeVisible();
 	const long = "長い文章\n".repeat(400);
-	for (const text of [long, " 　 \n\t"]) {
+	await tap("空ブロック追加");
+	await area.fill(long);
+	await tap("編集を終える");
+	{
+		const text = " 　 \n\t";
 		await tap("＋ 原稿を貼り付け");
 		await expect(p.getByLabel("原稿", { exact: true })).toHaveValue("");
 		await p.getByLabel("原稿", { exact: true }).fill(text);
@@ -76,6 +80,7 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 		p.getByLabel(name, { exact: true }).fill(v);
 	await p.getByPlaceholder("作品タイトル").fill("星降る庭");
 	await tap("＋ 作品を作成");
+	await tap("‹ 章一覧");
 	await fill("章タイトル", "後章");
 	await tap("章を作成");
 	await tap("人物・顔グラ管理");

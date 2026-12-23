@@ -189,3 +189,42 @@ test("AT-U01〜03/B12/B17/B25 追加・割当・分割・前結合・移動・�
 	}
 	expect((await openWork(w.id, () => {})).all).toEqual(s.all);
 });
+
+test("AT-B01/B03 取り込み先の章に限定した件数判定、永続化と一括履歴", async () => {
+	const s = await setup();
+	const w = s.work;
+	await s.write({
+		...w,
+		chapters: [
+			...w.chapters,
+			{ id: "second", workId: w.id, name: "次章", sortOrder: 1 },
+		],
+	});
+	s.setManuscript("「最初」");
+	await s.run(() => s.importManuscript(0));
+	expect(s.current.kind).toBe("会話");
+	await s.select("second");
+	const text = " \n　「空」  \n\t\n本文\n";
+	s.setManuscript(text);
+	expect(s.status).toBe("未保存");
+	await s.run(() => s.importManuscript(0));
+	const saved = s.blocks;
+	expect(
+		saved.map((b) => [b.kind, b.rawText, b.sortOrder, b.manual, b.dialogue]),
+	).toEqual([
+		["会話", "　「空」  ", 0, false, null],
+		["地の文", "本文", 1, false, null],
+	]);
+	expect((await openWork(w.id, () => {})).blocks).toEqual(saved);
+	await s.run(() => s.history(false));
+	expect(s.blocks).toEqual([]);
+	expect(s.manuscript).toBe(text);
+	expect(s.status).toBe("未保存");
+	await s.run(() => s.history(true));
+	expect(s.blocks).toEqual(saved);
+	expect(s.manuscript).toBe("");
+	s.setManuscript(text);
+	await s.run(() => s.importManuscript(1));
+	expect(s.blocks[1]).toMatchObject({ kind: "未設定", rawText: text });
+	expect(s.blocks[2].id).toBe(saved[1].id);
+});

@@ -12,10 +12,11 @@ function ui(p: Page) {
 	async function create(name = "星降る庭") {
 		await p.getByPlaceholder("作品タイトル").fill(name);
 		await tap("＋ 作品を作成");
+		await expect(p.getByLabel("原稿", { exact: true })).toBeVisible();
+		await tap("‹ 章一覧");
 		await expect(p.getByText("章一覧", { exact: true })).toBeVisible();
 	}
 	async function paste(v: string) {
-		await tap("＋ 原稿を貼り付け");
 		await fill("原稿", v);
 		await tap("ブロック化");
 	}
@@ -93,9 +94,6 @@ test("AT-E01 制作、前章の名前、読者、復帰、別作品", async ({ p
 	await p.getByText("出会い").click();
 	await paste(F1);
 	const cards = p.locator("article");
-	await cards.first().locator(".link").tap();
-	await expect(p.getByLabel("本文")).toHaveValue(F1);
-	await tap("改行分割");
 	await expect(cards).toHaveCount(4);
 	await expect(cards.locator("small")).toHaveText([
 		"1 地の文",
@@ -115,8 +113,6 @@ test("AT-E01 制作、前章の名前、読者、復帰、別作品", async ({ p
 	await tap("‹ 章一覧");
 	await p.getByText("旅立ち").click();
 	await paste("「出発」\n旅路");
-	await cards.first().locator(".link").click();
-	await tap("改行分割");
 	await cards.first().locator(".link").click();
 	await face("通常");
 	await expect(p.getByLabel("表示名")).toHaveValue("？？？");
@@ -225,6 +221,8 @@ test("AT-E02 保存障害、再試行、取消、履歴", async ({ page: p }) =>
 	);
 	await p.locator("summary").click();
 	await tap("削除");
+	await expect(p.locator("article")).toHaveCount(0);
+	await expect(p.getByLabel("原稿", { exact: true })).toBeVisible();
 	await fault(p, true);
 	await tap("↶ Undo");
 	await expect(p.getByRole("alert")).toBeVisible();
@@ -240,7 +238,7 @@ test("AT-E02 保存障害、再試行、取消、履歴", async ({ page: p }) =>
 	await expect(p.locator(".portrait")).toHaveAttribute("title", "通常");
 });
 test("AT-B/U/S 分割、挿入、失敗の巻き戻し、連続履歴", async ({ page: p }) => {
-	const { tap, btn, fill, paste, create } = ui(p);
+	const { tap, btn, fill, create } = ui(p);
 	for (const title of ["", "　 "]) {
 		await p.getByPlaceholder("作品タイトル").fill(title);
 		await tap("＋ 作品を作成");
@@ -252,10 +250,11 @@ test("AT-B/U/S 分割、挿入、失敗の巻き戻し、連続履歴", async ({
 	await tap("読者画面");
 	await expect(p.getByText("まだ本文がありません")).toBeVisible();
 	await tap("‹ 編集に戻る");
-	await paste(F1);
+	await tap("空ブロック追加");
+	await fill("本文", F1);
+	await expect(p.getByRole("status")).toHaveText("保存済み");
 	const cards = p.locator("article"),
 		area = p.getByLabel("本文");
-	await cards.first().locator(".link").click();
 	await fault(p, true);
 	await tap("改行分割");
 	await expect(p.getByRole("alert")).toBeVisible();
@@ -353,8 +352,6 @@ test("AT-C01〜04/B29 コピー、連続貼付、解除、章移動", async ({ p
 	await paste(`「朝」\n「昼」\n「夕」\n${"地の文\n".repeat(15)}`);
 	const cards = p.locator("article");
 	await cards.first().locator(".link").click();
-	await tap("改行分割");
-	await cards.first().locator(".link").click();
 	await face("通常");
 	await fill("表示名", "夜空");
 	await expect(btn("貼り付け")).toHaveCount(0);
@@ -448,8 +445,6 @@ test("AT-F/A/N/S 画像とカテゴリ、検索、解除、名前の独立", asy
 	await paste("「一」\n「二」\n地の文");
 	const cards = p.locator("article");
 	await cards.first().locator(".link").click();
-	await tap("改行分割");
-	await cards.first().locator(".link").click();
 	await tap("＋ 顔グラ未設定");
 	await fill("人物検索", "美");
 	await tap("美咲");
@@ -527,13 +522,13 @@ test("AT-W08/S01/U04/U07/U10 同名・複数章・保存復帰", async ({ page: 
 	await expect(p.locator("article")).toHaveCount(2);
 });
 test("AT-B/T 文字境界、重複、選択、種別、結合の確認", async ({ page: p }) => {
-	const { tap, fill, create, paste, btn } = ui(p);
+	const { tap, fill, create, btn } = ui(p);
 	await create();
 	await p.getByRole("button", { name: /無題の章/ }).click();
-	await paste("雨が降る\n🌙か\u3099");
+	await tap("空ブロック追加");
+	await fill("本文", "雨が降る\n🌙か\u3099");
 	const cards = p.locator("article"),
 		area = p.getByLabel("本文");
-	await cards.first().locator(".link").click();
 	await tap("装飾");
 	await tap("雨");
 	await tap("雨");
@@ -600,11 +595,10 @@ test("AT-R03/R07/S14 空章を越える、再読み込み、表示の独立", as
 	}
 	await p.getByRole("button", { name: /無題の章/ }).click();
 	await paste("「会話」\n地の文");
-	await p.locator("article .link").click();
-	await tap("改行分割");
 	await tap("‹ 章一覧");
 	await p.getByText("終章").click();
-	await paste("未分類");
+	await tap("空ブロック追加");
+	await fill("本文", "未分類");
 	await tap("読者画面");
 	await expect(p.locator(".paper")).toHaveText("未分類");
 	await expect(btn("次へ")).toBeDisabled();
@@ -700,8 +694,6 @@ test("AT-F02〜05/F12/F14/R12/S16 画像寸法・分割・遅延読込・通信"
 		["「朝」", "「昼」", "「夕」", ...Array(100).fill("本文")].join("\n"),
 	);
 	const cards = p.locator("article");
-	await cards.first().locator(".link").click();
-	await tap("改行分割");
 	await expect(cards).toHaveCount(103);
 	for (const [i, name] of ["右下", "単独", "端数"].entries()) {
 		await cards.nth(i).locator(".link").click();
@@ -743,8 +735,6 @@ test("AT-A06/B07/B28/S05/T14/T15 未登録・空追加とスクロール、絵�
 	await p.getByRole("button", { name: /無題の章/ }).click();
 	await paste(`${"地の文\n".repeat(16)}「声」`);
 	const cards = p.locator("article");
-	await cards.first().locator(".link").click();
-	await tap("改行分割");
 	await expect(cards).toHaveCount(17);
 	await cards.last().locator(".link").click();
 	await tap("＋ 顔グラ未設定");
@@ -874,8 +864,6 @@ test("AT-A03/N04/N07/C03 別の人物へ貼付、空の表示名、表情だけ�
 	await p.getByRole("button", { name: /無題の章/ }).click();
 	await paste("「一」\n「二」\n「三」");
 	const cards = p.locator("article");
-	await cards.first().locator(".link").click();
-	await tap("改行分割");
 	await cards.nth(2).locator(".link").click();
 	await face("通常");
 	await fill("表示名", "コピー元");
@@ -906,4 +894,76 @@ test("AT-A03/N04/N07/C03 別の人物へ貼付、空の表示名、表情だけ�
 	await tap("完了");
 	await expect(p.getByLabel("表示名")).toHaveValue("少女");
 	await expect(cards.nth(2).locator(".name")).toHaveText("コピー元");
+});
+
+test("AT-W02/W05/W06/B01 空章の自動分割・原稿保持・一括履歴・既存章の追記", async ({
+	page: p,
+}) => {
+	const { tap, fill, btn } = ui(p);
+	await p.getByPlaceholder("作品タイトル").fill("初稿");
+	await tap("＋ 作品を作成");
+	const raw = p.getByLabel("原稿", { exact: true }),
+		cards = p.locator("article");
+	await expect(p.locator("nav b")).toHaveText("無題の章");
+	await expect(raw).toBeVisible();
+	await expect(btn("＋ 原稿を貼り付け")).toHaveCount(0);
+	await raw.fill("  \n　");
+	await expect(btn("ブロック化")).toBeDisabled();
+	await raw.fill("｜空\n色《そらいろ》");
+	await tap("ブロック化");
+	await expect(p.getByRole("alert")).toContainText("装飾");
+	await expect(raw).toHaveValue("｜空\n色《そらいろ》");
+	await tap("閉じる");
+	const manuscript = `${F1}\n　 \n 終  \n`;
+	await raw.fill(manuscript);
+	await fault(p, true);
+	await tap("ブロック化");
+	await expect(p.getByRole("alert")).toBeVisible();
+	await expect(cards).toHaveCount(0);
+	await expect(raw).toHaveValue(manuscript);
+	await fault(p, false);
+	await tap("再試行");
+	await expect(cards).toHaveCount(5);
+	await expect(cards.nth(1).locator(".text")).toHaveJSProperty(
+		"textContent",
+		"  「おはよう」",
+	);
+	await expect(cards.last().locator(".text")).toHaveJSProperty(
+		"textContent",
+		" 終  ",
+	);
+	await tap("↶ Undo");
+	await expect(cards).toHaveCount(0);
+	await expect(raw).toHaveValue(manuscript);
+	await tap("↷ Redo");
+	await expect(cards).toHaveCount(5);
+	await tap("＋ 原稿を貼り付け");
+	await raw.fill(F1);
+	await tap("ブロック化");
+	await expect(cards).toHaveCount(6);
+	await expect(cards.last().locator("small")).toContainText("未設定");
+	await cards.last().locator(".link").click();
+	await expect(p.getByLabel("本文")).toHaveValue(F1);
+	await tap("改行分割");
+	await expect(cards).toHaveCount(9);
+	await tap("‹ 章一覧");
+	await fill("章タイトル", "空の章");
+	await tap("章を作成");
+	const chapter = p.locator(".chapter-card").last();
+	await expect(chapter).toContainText("空の章");
+	await chapter.getByText("改名").click();
+	await expect(p.getByLabel("章タイトル")).toHaveValue("空の章");
+	await tap("取消");
+	await chapter.tap({ position: { x: 6, y: 7 } });
+	await expect(raw).toBeVisible();
+	await tap("空ブロック追加");
+	await tap("編集を終える");
+	await tap("＋ 原稿を貼り付け");
+	await raw.fill(F1);
+	await tap("ブロック化");
+	await expect(cards).toHaveCount(2);
+	await expect(cards.last().locator(".text")).toHaveJSProperty(
+		"textContent",
+		F1,
+	);
 });
