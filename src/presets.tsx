@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-	applyPreset,
+	type Layout,
 	checkPreset,
 	id,
 	type ImageInfo,
@@ -9,7 +9,7 @@ import {
 } from "./domain";
 import type { Session } from "./store";
 
-function namesOf(p: Preset) {
+function namesOf(p: Layout) {
 	const lines: string[] = [];
 	for (const slot of p.slots)
 		lines[slot.row * p.cols + slot.column] = slot.name;
@@ -19,17 +19,22 @@ function namesOf(p: Preset) {
 function Draft({
 	s,
 	source,
+	initial,
 	image,
 	done,
 	cancel,
 }: {
 	s: Session;
 	source?: Preset;
+	initial?: Layout;
 	image?: ImageInfo;
 	done: (key: string) => void;
 	cancel: () => void;
 }) {
 	const w = s.work;
+	const [snapshot] = useState(() =>
+		!source && initial?.slots.length ? initial : undefined,
+	);
 	const [name, setName] = useState(source?.name ?? ""),
 		[cols, setCols] = useState(String(source?.cols ?? image?.cols ?? 4)),
 		[rows, setRows] = useState(String(source?.rows ?? image?.rows ?? 2)),
@@ -66,9 +71,9 @@ function Draft({
 			id: source?.id ?? id(),
 			workId: w.id,
 			name: name.trim(),
-			cols: width,
-			rows: height,
-			slots,
+			cols: snapshot?.cols ?? width,
+			rows: snapshot?.rows ?? height,
+			slots: snapshot?.slots ?? slots,
 			createdAt: source?.createdAt ?? now,
 			updatedAt: now,
 		};
@@ -92,73 +97,84 @@ function Draft({
 					placeholder="例：基本の表情"
 				/>
 			</label>
-			<div className="row">
-				<label>
-					プリセットの列
-					<input
-						type="number"
-						min="1"
-						inputMode="numeric"
-						value={cols}
-						onChange={(e) => setCols(e.target.value)}
-					/>
-				</label>
-				<label>
-					プリセットの行
-					<input
-						type="number"
-						min="1"
-						inputMode="numeric"
-						value={rows}
-						onChange={(e) => setRows(e.target.value)}
-					/>
-				</label>
-			</div>
-			<label>
-				表情名一覧
-				<textarea
-					aria-label="表情名一覧"
-					rows={8}
-					value={text}
-					placeholder={"通常\n笑顔\n驚き\n照れ"}
-					onChange={(e) => setText(e.target.value)}
-				/>
-			</label>
-			<small>
-				左上から右へ1マス1行。空行は未使用です。カテゴリはマスごとに保持します。
-			</small>
-			{valid && (
+			{snapshot ? (
+				<p>
+					{snapshot.cols}列 × {snapshot.rows}行・{snapshot.slots.length}件<br />
+					{snapshot.slots.map((x) => x.name).join("、")}
+				</p>
+			) : (
 				<>
-					<b>
-						{slots.length}件 ／ {width * height}マス
-					</b>
-					{slots.map((slot) => {
-						const n = slot.row * width + slot.column;
-						return (
-							<label key={n} className="slot">
-								<span>
-									<small>
-										{slot.row >= height
-											? "範囲外"
-											: `${slot.row + 1}行 ${slot.column + 1}列`}
-									</small>
-									{slot.name}
-								</span>
-								<select
-									aria-label={`${n + 1}番のカテゴリ`}
-									value={slot.category}
-									onChange={(e) => setTags({ ...tags, [n]: e.target.value })}
-								>
-									<option value="">未分類</option>
-									{categories.map((c) => (
-										<option key={c.id} value={c.id}>
-											{c.name}
-										</option>
-									))}
-								</select>
-							</label>
-						);
-					})}
+					<div className="row">
+						<label>
+							プリセットの列
+							<input
+								type="number"
+								min="1"
+								inputMode="numeric"
+								value={cols}
+								onChange={(e) => setCols(e.target.value)}
+							/>
+						</label>
+						<label>
+							プリセットの行
+							<input
+								type="number"
+								min="1"
+								inputMode="numeric"
+								value={rows}
+								onChange={(e) => setRows(e.target.value)}
+							/>
+						</label>
+					</div>
+					<label>
+						表情名一覧
+						<textarea
+							aria-label="表情名一覧"
+							rows={8}
+							value={text}
+							placeholder={"通常\n笑顔\n驚き\n照れ"}
+							onChange={(e) => setText(e.target.value)}
+						/>
+					</label>
+					<small>
+						左上から右へ1マス1行。空行は未使用です。カテゴリはマスごとに保持します。
+					</small>
+					{valid && (
+						<>
+							<b>
+								{slots.length}件 ／ {width * height}マス
+							</b>
+							{slots.map((slot) => {
+								const n = slot.row * width + slot.column;
+								return (
+									<label key={n} className="slot">
+										<span>
+											<small>
+												{slot.row >= height
+													? "範囲外"
+													: `${slot.row + 1}行 ${slot.column + 1}列`}
+											</small>
+											{slot.name}
+										</span>
+										<select
+											aria-label={`${n + 1}番のカテゴリ`}
+											value={slot.category}
+											onChange={(e) =>
+												setTags({ ...tags, [n]: e.target.value })
+											}
+										>
+											<option value="">未分類</option>
+											{categories.map((c) => (
+												<option key={c.id} value={c.id}>
+													{c.name}
+												</option>
+											))}
+										</select>
+									</label>
+								);
+							})}
+						</>
+					)}
 				</>
 			)}
 			<div className="row">
@@ -177,10 +193,14 @@ export function Presets({
 	s,
 	image,
 	person,
+	layout,
+	load,
 }: {
 	s: Session;
 	image?: ImageInfo;
 	person: string;
+	layout?: Layout;
+	load: (p: Preset) => boolean;
 }) {
 	const w = s.work;
 	const [key, select] = useState(w.presets[0]?.id ?? ""),
@@ -209,6 +229,7 @@ export function Presets({
 					s={s}
 					image={image}
 					source={mode === "edit" ? preset : undefined}
+					initial={layout}
 					cancel={() => edit(undefined)}
 					done={(value) => {
 						select(value);
@@ -236,7 +257,9 @@ export function Presets({
 					)}
 					<div className="row">
 						<button type="button" onClick={() => edit("new")}>
-							＋ プリセット作成
+							{layout?.slots.length
+								? "この配置をプリセットに保存"
+								: "＋ プリセット作成"}
 						</button>
 						{preset && (
 							<button type="button" onClick={() => edit("edit")}>
@@ -278,24 +301,17 @@ export function Presets({
 									{w.images.indexOf(image) + 1}. {image.name} → {target.name}
 								</small>
 							) : (
-								<small>人物と元画像を登録してください。</small>
+								<small>人物と元画像を選ぶと表情を登録できます。</small>
 							)}
 							<button
 								type="button"
 								className="primary wide"
-								disabled={!target || !image || mismatch}
-								onClick={() =>
-									s.run(async () => {
-										if (!image || !target) return;
-										notify("");
-										await s.write(applyPreset(w, key, image.id, person));
-										notify(
-											`${target.name}に「${preset.name}」の${preset.slots.length}件を登録しました`,
-										);
-									})
-								}
+								disabled={!image || mismatch}
+								onClick={() => {
+									if (load(preset)) notify("");
+								}}
 							>
-								{preset.slots.length}件を一括登録
+								プリセットを読み込む
 							</button>
 						</>
 					)}

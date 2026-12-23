@@ -511,3 +511,15 @@ button:not(:disabled):active {
 	border-top: 1px solid #d6ded9;
 	padding: 6px 0;
 }
+.cell-label {
+	position: absolute;
+	transform: translateY(-100%);
+	padding: 1px 3px;
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	background: #173134cc;
+	color: white;
+	pointer-events: none;
+}

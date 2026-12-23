@@ -4,7 +4,8 @@ import { test, expect } from "vitest";
 import {
 	create,
 	blank,
-	applyPreset,
+	registerLayout,
+	registeredSlots,
 	validate,
 	type Preset,
 } from "../src/domain";
@@ -77,15 +78,16 @@ test("AT-FP06 端数のある3列2行、未使用マス、範囲・重複・所�
 		slots: [slot],
 	};
 	w.presets.push(preset);
-	const next = applyPreset(w, "k", "i", "p");
+	const next = registerLayout(w, preset, "i", "p");
 	expect(next.faces).toHaveLength(1);
+	expect(registeredSlots(next, w.images[0], "p").get(5)).toEqual(slot);
 	expect(next.faces[0].rect).toEqual({ x: 67, y: 26, w: 34, h: 27 });
 	expect(w.faces).toHaveLength(0);
-	expect(() => applyPreset(next, "k", "i", "p")).toThrow("同名");
-	expect(() => applyPreset(w, "k", "i", "他人")).toThrow();
-	expect(() =>
-		applyPreset({ ...w, presets: [{ ...preset, cols: 4 }] }, "k", "i", "p"),
-	).toThrow("一致");
+	expect(() => registerLayout(next, preset, "i", "p")).toThrow("同名");
+	expect(() => registerLayout(w, preset, "i", "他人")).toThrow();
+	expect(() => registerLayout(w, { ...preset, cols: 4 }, "i", "p")).toThrow(
+		"一致",
+	);
 	for (const slots of [
 		[],
 		[slot, { ...slot, name: "別" }],

@@ -347,6 +347,10 @@ export function checkPreset(w: Work, p: Preset) {
 		!w.presets.some((x) => x.id !== p.id && x.name === p.name.trim()),
 		"同じプリセット名があります",
 	);
+	checkLayout(w, p);
+}
+export type Layout = Pick<Preset, "cols" | "rows" | "slots">;
+function checkLayout(w: Work, p: Layout) {
 	ensure(
 		Number.isSafeInteger(p.cols) &&
 			Number.isSafeInteger(p.rows) &&
@@ -383,19 +387,35 @@ export function checkPreset(w: Work, p: Preset) {
 		names.add(name.trim());
 	}
 }
-export function applyPreset(
+// Recover the grid cell from region()'s rounded-down top-left pixel.
+export function registeredSlots(w: Work, a: ImageInfo, person: string) {
+	const result = new Map<number, PresetSlot>();
+	for (const f of w.faces) {
+		if (f.image !== a.id || f.person !== person) continue;
+		const column = Math.ceil((f.rect.x * a.cols) / a.width),
+			row = Math.ceil((f.rect.y * a.rows) / a.height);
+		result.set(row * a.cols + column, {
+			column,
+			row,
+			name: f.name,
+			category: f.category,
+		});
+	}
+	return result;
+}
+
+export function registerLayout(
 	w: Work,
-	key: string,
+	p: Layout,
 	image: string,
 	person: string,
 ): Work {
-	const p = w.presets.find((x) => x.id === key),
-		a = w.images.find((x) => x.id === image);
+	const a = w.images.find((x) => x.id === image);
 	ensure(
-		p && a && w.people.some((x) => x.id === person),
-		"プリセット・元画像・人物を選択してください",
+		a && w.people.some((x) => x.id === person),
+		"元画像・人物を選択してください",
 	);
-	checkPreset(w, p);
+	checkLayout(w, p);
 	ensure(
 		p.cols === a.cols && p.rows === a.rows,
 		"画像とプリセットの列・行が一致しません",

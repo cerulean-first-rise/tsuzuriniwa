@@ -11,6 +11,9 @@ import {
 	type Rect,
 	type Work,
 	type Entry,
+	type PresetSlot,
+	registeredSlots,
+	registerLayout,
 } from "./domain";
 
 function Picture({ a, rect }: { a: ImageInfo; rect?: Rect }) {
@@ -149,13 +152,70 @@ export function Library({ s }: { s: Session }) {
 		[category, add] = useState("");
 	const [person, choose] = useState(w.people[0]?.id ?? ""),
 		[image, show] = useState(w.images[0]?.id ?? "");
-	const [expression, title] = useState(""),
-		[label, groupFace] = useState("");
+	const [drafts, setDrafts] = useState<
+		Record<string, { cells: Map<number, PresetSlot>; loaded: boolean }>
+	>({});
 	const [file, upload] = useState<File>(),
 		[cols, columns] = useState("4"),
 		[rows, lines] = useState("2");
 	const [cell, point] = useState([0, 0]);
 	const a = w.images.find((x) => x.id === image);
+	const target = `${image}:${person}`;
+	const { cells, loaded } = drafts[target] ?? {
+		cells: new Map<number, PresetSlot>(),
+		loaded: false,
+	};
+	const index = cell[1] * (a?.cols ?? 1) + cell[0];
+	const current = cells.get(index);
+	const pending = [...cells.values()].filter((x) => x.name.trim());
+	const layout =
+		a && !loaded
+			? registeredSlots(w, a, person)
+			: new Map<number, PresetSlot>();
+	for (const [key, slot] of cells) {
+		if (slot.name.trim()) layout.set(key, slot);
+		else layout.delete(key);
+	}
+	function stage(next: Map<number, PresetSlot>, fromPreset = loaded) {
+		setDrafts((old) => ({
+			...old,
+			[target]: { cells: next, loaded: fromPreset },
+		}));
+		if (s.error) {
+			s.error = "";
+			s.retry = undefined;
+			s.status = s.idleStatus;
+			s.render();
+		}
+	}
+	function changeCell(patch: Partial<Pick<PresetSlot, "name" | "category">>) {
+		if (!a) return;
+		const slot = {
+			column: cell[0],
+			row: cell[1],
+			name: "",
+			category: "",
+			...current,
+			...patch,
+		};
+		stage(new Map(cells).set(index, slot));
+	}
+	function register(all: boolean) {
+		if (!a) return;
+		const slots = all ? pending : current ? [current] : [];
+		return s.run(async () => {
+			ensure(
+				slots.length && slots.every((x) => x.name.trim()),
+				"表情名を入力してください",
+			);
+			await s.write(
+				registerLayout(w, { cols: a.cols, rows: a.rows, slots }, a.id, person),
+			);
+			const rest = new Map(cells);
+			for (const slot of slots) rest.delete(slot.row * a.cols + slot.column);
+			stage(rest, loaded && rest.size > 0);
+		});
+	}
 	function entry(name: string) {
 		return { workId: w.id, id: id(), name: name.trim() };
 	}
@@ -278,6 +338,12 @@ export function Library({ s }: { s: Session }) {
 									? w.people.map((x) => (x.id === key ? p : x))
 									: [...w.people, p],
 							});
+							if (!person && a && cells.size) {
+								setDrafts((old) => ({
+									...old,
+									[`${image}:${p.id}`]: { cells, loaded },
+								}));
+							}
 							choose(p.id);
 							reset();
 						})
@@ -376,13 +442,7 @@ export function Library({ s }: { s: Session }) {
 			</section>
 			<section className="card">
 				<h2>表情</h2>
-				<label>
-					表情カテゴリ（個別登録用）
-					<select value={label} onChange={(e) => groupFace(e.target.value)}>
-						<option value="">未分類</option>
-						<Options items={categories(w, "表情")} />
-					</select>
-				</label>
+
 				<label>
 					人物を選択
 					<select value={person} onChange={(e) => choose(e.target.value)}>
@@ -442,6 +502,19 @@ export function Library({ s }: { s: Session }) {
 							}}
 						>
 							<Picture a={a} />
+							{[...layout].map(([n, x]) => (
+								<b
+									key={n}
+									className="cell-label"
+									style={{
+										left: `${(100 * x.column) / a.cols}%`,
+										top: `${(100 * (x.row + 1)) / a.rows}%`,
+										width: `${100 / a.cols}%`,
+									}}
+								>
+									{x.name}
+								</b>
+							))}
 							<span
 								style={{ backgroundSize: `${100 / a.cols}% ${100 / a.rows}%` }}
 							/>
@@ -477,35 +550,98 @@ export function Library({ s }: { s: Session }) {
 					<small>画像がありません</small>
 				)}
 
-				<Presets s={s} image={a} person={person} />
-				<h3>1マスずつ登録</h3>
-				<input
-					placeholder="表情名"
-					value={expression}
-					onChange={(e) => title(e.target.value)}
-				/>
-
-				<button
-					type="button"
-					className="primary"
-					disabled={!a || !person}
-					onClick={() =>
-						s.run(async () => {
-							ensure(a && expression.trim(), "表情名を入力してください");
-							const face = {
-								...entry(expression),
-								image: a.id,
-								person,
-								category: label,
-								rect: region(a, cell[0], cell[1]),
-							};
-							await s.write({ ...w, faces: [...w.faces, face] });
-							title("");
-						})
+				{a && (
+					<>
+						<div className="row">
+							<label>
+								表情カテゴリ
+								<select
+									aria-label="表情カテゴリ"
+									value={current?.category ?? ""}
+									onChange={(e) => changeCell({ category: e.target.value })}
+								>
+									<option value="">未分類</option>
+									<Options items={categories(w, "表情")} />
+								</select>
+							</label>
+							<label>
+								表情名
+								<input
+									placeholder="表情名"
+									value={current?.name ?? ""}
+									onChange={(e) => changeCell({ name: e.target.value })}
+								/>
+							</label>
+						</div>
+						<small>
+							{loaded
+								? "読み込み済み。各マスを修正できます。空欄は登録しません。"
+								: "画像のマスをタップして入力。別のマスに移っても入力は残ります。"}
+						</small>
+						<div className="row">
+							<button
+								type="button"
+								disabled={!person || !current?.name.trim()}
+								onClick={() => register(false)}
+							>
+								表情を登録
+							</button>
+							{(pending.length > 1 ||
+								(pending.length === 1 && !current?.name.trim())) && (
+								<button
+									type="button"
+									className="primary"
+									disabled={!person}
+									onClick={() => register(true)}
+								>
+									{pending.length}件を一括登録
+								</button>
+							)}
+						</div>
+						{cells.size > 0 && (
+							<small>未確定の入力は管理画面を離れると消えます。</small>
+						)}
+					</>
+				)}
+				<Presets
+					s={s}
+					image={a}
+					person={person}
+					layout={
+						a
+							? {
+									cols: a.cols,
+									rows: a.rows,
+									slots: [...layout.values()].sort(
+										(x, y) => x.row - y.row || x.column - y.column,
+									),
+								}
+							: undefined
 					}
-				>
-					表情を登録
-				</button>
+					load={(preset) => {
+						if (!a || preset.cols !== a.cols || preset.rows !== a.rows)
+							return false;
+						if (
+							cells.size &&
+							!window.confirm(
+								"入力中のマスをプリセットの内容に置き換えますか？ 登録済みの表情は変わりません。",
+							)
+						)
+							return false;
+						stage(
+							new Map(
+								preset.slots.map((x) => [x.row * a.cols + x.column, { ...x }]),
+							),
+							true,
+						);
+						const first = preset.slots[0];
+						point([first.column, first.row]);
+						document
+							.querySelector(".grid")
+							?.scrollIntoView({ block: "center" });
+						return true;
+					}}
+				/>
 			</section>
 		</>
 	);
