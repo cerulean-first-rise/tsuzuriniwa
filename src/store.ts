@@ -1,135 +1,256 @@
-import Dexie from "dexie"
-import {type Block,type Work,ensure,validate} from "./domain"
-export const db=new Dexie("tsuzuriniwa")
-db.version(1).stores({works:"id",blocks:"id,workId",assets:"id,workId"})
-const works=db.table<Work,string>("works"),rows=db.table<Block,string>("blocks")
-export const assets=db.table<{id:string,workId:string,bytes:ArrayBuffer,mime:string},string>("assets")
-export const list=()=>works.orderBy(":id").toArray().then(items=>items.sort((a,b)=>b.updated-a.updated))
-type Change={before:Block[],after:Block[],previous:number,chapter:string,index:number}
-const order=(w:Work,all:Block[])=>{
-const seq=new Map(w.chapters.map(c=>[c.id,c.sortOrder]))
-return all.sort((a,b)=>(seq.get(a.chapter)??-1)-(seq.get(b.chapter)??-1)||a.sortOrder-b.sortOrder)
+import Dexie from "dexie";
+import { type Block, type Work, ensure, validate } from "./domain";
+export const db = new Dexie("tsuzuriniwa");
+db.version(1).stores({ works: "id", blocks: "id,workId", assets: "id,workId" });
+const works = db.table<Work, string>("works"),
+	rows = db.table<Block, string>("blocks");
+export const assets = db.table<
+	{ id: string; workId: string; bytes: ArrayBuffer; mime: string },
+	string
+>("assets");
+export const list = () =>
+	works
+		.orderBy(":id")
+		.toArray()
+		.then((items) => items.sort((a, b) => b.updated - a.updated));
+type Change = {
+	before: Block[];
+	after: Block[];
+	previous: number;
+	chapter: string;
+	index: number;
+};
+const order = (w: Work, all: Block[]) => {
+	const seq = new Map(w.chapters.map((c) => [c.id, c.sortOrder]));
+	return all.sort(
+		(a, b) =>
+			(seq.get(a.chapter) ?? -1) - (seq.get(b.chapter) ?? -1) ||
+			a.sortOrder - b.sortOrder,
+	);
+};
+export async function openWork(key: string, render: () => void) {
+	return db.transaction("r", works, rows, async () => {
+		const w = await works.get(key);
+		ensure(w);
+		const all = order(w, await rows.where("workId").equals(key).toArray());
+		validate(w, all);
+		return new Session(w, all, render);
+	});
 }
-export async function openWork(key:string,render:()=>void){
-return db.transaction("r",works,rows,async()=>{
-const w=await works.get(key);ensure(w)
-const all=order(w,await rows.where("workId").equals(key).toArray())
-validate(w,all)
-return new Session(w,all,render)
-})
+export async function addWork(w: Work) {
+	validate(w, []);
+	await works.add(w);
 }
-export async function addWork(w:Work){
-validate(w,[])
-await works.add(w)
-}
-export class Session{
-copied?:string
-past:Change[]=[]
-future:Change[]=[]
-draft?:Block
-pending?:Promise<void>
-timer?:ReturnType<typeof setTimeout>
-busy=false
-error=""
-status="保存済み"
-retry?:()=>void
-constructor(public work:Work,public all:Block[],public render:()=>void){}
-get chapter(){return this.work.position?.chapter??this.work.chapters[0].id}
-get blocks(){return this.all.filter(b=>b.chapter===this.chapter)}
-get current(){return this.blocks.find(b=>b.id===this.work.position?.block)??this.blocks[Math.min(this.work.position?.index??0,this.blocks.length-1)]}
-async write(w:Work,remove:Block[]=[],put:Block[]=[],blob?:Blob,content=true){
-ensure(w.id===this.work.id&&w.revision===this.work.revision)
-ensure(w.images.length===this.work.images.length+(blob?1:0))
-const removed=new Set(remove.map(x=>x.id))
-const all=order(w,[...this.all.filter(x=>!removed.has(x.id)),...put])
-validate(w,all)
-const bytes=await blob?.arrayBuffer()
-const next={...w,revision:w.revision+1,updated:content?Date.now():w.updated}
-await db.transaction("rw",works,rows,assets,async()=>{
-const old=await works.get(w.id)
-ensure(old&&old.revision===w.revision&&old.id===w.id,"作品が別画面で変更されました。入力を控えて再読み込みしてください")
-const saved=await rows.bulkGet(remove.map(b=>b.id))
-ensure(saved.every((b,i)=>b&&JSON.stringify(b)===JSON.stringify(remove[i])),"履歴と保存内容が一致しません")
-if(blob&&bytes){
-const image=w.images.at(-1);ensure(image&&blob.size)
-await assets.add({id:image.id,workId:w.id,bytes,mime:blob.type})
-}
-if(remove.length)await rows.bulkDelete(remove.map(x=>x.id))
-if(put.length)await rows.bulkAdd(put)
-await works.put(next)
-})
-this.work=next;this.all=all
-}
-async select(chapter:string,block?:string){
-ensure(this.work.chapters.some(c=>c.id===chapter))
-const index=this.all.find(b=>b.chapter===chapter&&b.id===block)?.sortOrder??0
-await this.write({...this.work,position:{chapter,block,index}},[],[],undefined,false)
-}
-async apply(change:Change,reverse=false){
-const index=reverse?change.previous:change.index
-const {chapter}=change,remove=reverse?change.after:change.before,put=reverse?change.before:change.after
-const next=[...this.all.filter(b=>b.chapter===chapter&&!remove.includes(b)),...put].sort((a,b)=>a.sortOrder-b.sortOrder)
-const block=next[Math.min(index,next.length-1)]?.id
-await this.write({...this.work,position:{chapter,index,block}},remove,put)
-}
-async edit(next:Block[],index:number){
-const prev=this.blocks
-const sorted=next.map((b,i)=>b.sortOrder===i?b:{...b,sortOrder:i})
-const now=new Set(sorted),was=new Set(prev)
-const change={previous:this.current?.sortOrder??index,chapter:this.chapter,index,before:prev.filter(b=>!now.has(b)),after:sorted.filter(b=>!was.has(b))}
-if(!change.before.length&&!change.after.length)return
-await this.apply(change)
-this.past.push(change);if(this.past.length>50)this.past.shift()
-this.future=[]
-}
-async history(redo:boolean){
-const [from,to]=redo?[this.future,this.past]:[this.past,this.future]
-const change=from.at(-1);if(!change)return
-await this.apply(change,!redo)
-from.pop();to.push(change)
-}
-replace(b:Block){
-const next=this.blocks,i=next.findIndex(x=>x.id===b.id)
-ensure(i>=0);next[i]=b;return this.edit(next,i)
-}
-input(b:Block){
-this.error="";this.retry=undefined;this.draft=b;this.status="未保存";this.render()
-clearTimeout(this.timer)
-this.timer=setTimeout(()=>{if(!this.busy&&!this.error)this.flush().catch(()=>{this.retry=()=>this.run(()=>{});this.render()})},500)
-}
-fail(e:unknown){
-this.error=e instanceof Error?e.message:"保存できませんでした"
-this.status="保存失敗";this.render()
-}
-flush():Promise<void>{
-clearTimeout(this.timer)
-if(this.pending)return this.pending
-if(!this.draft)return Promise.resolve()
-this.pending=(async()=>{
-try{
-while(this.draft){
-const b=this.draft
-this.status="保存中";this.render()
-await this.replace(b)
-if(this.draft===b)this.draft=undefined
-}
-this.status="保存済み"
-}catch(e){this.fail(e);throw e}
-finally{this.pending=undefined;this.render()}
-})()
-return this.pending
-}
-async run(action:()=>unknown){
-if(this.busy)return
-this.busy=true;this.error="";this.retry=undefined;this.status="保存中";this.render()
-try{
-await this.flush()
-this.status="保存中"
-await action()
-this.status="保存済み"
-}catch(e){
-this.retry=()=>this.run(this.draft?()=>{}:action)
-this.fail(e)
-}finally{this.busy=false;this.render()}
-}
+export class Session {
+	copied?: string;
+	past: Change[] = [];
+	future: Change[] = [];
+	draft?: Block;
+	pending?: Promise<void>;
+	timer?: ReturnType<typeof setTimeout>;
+	busy = false;
+	error = "";
+	status = "保存済み";
+	retry?: () => void;
+	constructor(
+		public work: Work,
+		public all: Block[],
+		public render: () => void,
+	) {}
+	get chapter() {
+		return this.work.position?.chapter ?? this.work.chapters[0].id;
+	}
+	get blocks() {
+		return this.all.filter((b) => b.chapter === this.chapter);
+	}
+	get current() {
+		return (
+			this.blocks.find((b) => b.id === this.work.position?.block) ??
+			this.blocks[
+				Math.min(this.work.position?.index ?? 0, this.blocks.length - 1)
+			]
+		);
+	}
+	async write(
+		w: Work,
+		remove: Block[] = [],
+		put: Block[] = [],
+		blob?: Blob,
+		content = true,
+	) {
+		ensure(w.id === this.work.id && w.revision === this.work.revision);
+		ensure(w.images.length === this.work.images.length + (blob ? 1 : 0));
+		const removed = new Set(remove.map((x) => x.id));
+		const all = order(w, [
+			...this.all.filter((x) => !removed.has(x.id)),
+			...put,
+		]);
+		validate(w, all);
+		const bytes = await blob?.arrayBuffer();
+		const next = {
+			...w,
+			revision: w.revision + 1,
+			updated: content ? Date.now() : w.updated,
+		};
+		await db.transaction("rw", works, rows, assets, async () => {
+			const old = await works.get(w.id);
+			ensure(
+				old && old.revision === w.revision && old.id === w.id,
+				"作品が別画面で変更されました。入力を控えて再読み込みしてください",
+			);
+			const saved = await rows.bulkGet(remove.map((b) => b.id));
+			ensure(
+				saved.every(
+					(b, i) => b && JSON.stringify(b) === JSON.stringify(remove[i]),
+				),
+				"履歴と保存内容が一致しません",
+			);
+			if (blob && bytes) {
+				const image = w.images.at(-1);
+				ensure(image && blob.size);
+				await assets.add({
+					id: image.id,
+					workId: w.id,
+					bytes,
+					mime: blob.type,
+				});
+			}
+			if (remove.length) await rows.bulkDelete(remove.map((x) => x.id));
+			if (put.length) await rows.bulkAdd(put);
+			await works.put(next);
+		});
+		this.work = next;
+		this.all = all;
+	}
+	async select(chapter: string, block?: string) {
+		ensure(this.work.chapters.some((c) => c.id === chapter));
+		const index =
+			this.all.find((b) => b.chapter === chapter && b.id === block)
+				?.sortOrder ?? 0;
+		await this.write(
+			{ ...this.work, position: { chapter, block, index } },
+			[],
+			[],
+			undefined,
+			false,
+		);
+	}
+	async apply(change: Change, reverse = false) {
+		const index = reverse ? change.previous : change.index;
+		const { chapter } = change,
+			remove = reverse ? change.after : change.before,
+			put = reverse ? change.before : change.after;
+		const excluded = new Set(remove);
+		const next = [
+			...this.all.filter((b) => b.chapter === chapter && !excluded.has(b)),
+			...put,
+		].sort((a, b) => a.sortOrder - b.sortOrder);
+		const block = next[Math.min(index, next.length - 1)]?.id;
+		await this.write(
+			{ ...this.work, position: { chapter, index, block } },
+			remove,
+			put,
+		);
+	}
+	async edit(next: Block[], index: number) {
+		const prev = this.blocks;
+		const sorted = next.map((b, i) =>
+			b.sortOrder === i ? b : { ...b, sortOrder: i },
+		);
+		const now = new Set(sorted),
+			was = new Set(prev);
+		const change = {
+			previous: this.current?.sortOrder ?? index,
+			chapter: this.chapter,
+			index,
+			before: prev.filter((b) => !now.has(b)),
+			after: sorted.filter((b) => !was.has(b)),
+		};
+		if (!change.before.length && !change.after.length) return;
+		await this.apply(change);
+		this.past.push(change);
+		if (this.past.length > 50) this.past.shift();
+		this.future = [];
+	}
+	async history(redo: boolean) {
+		const [from, to] = redo
+			? [this.future, this.past]
+			: [this.past, this.future];
+		const change = from.at(-1);
+		if (!change) return;
+		await this.apply(change, !redo);
+		from.pop();
+		to.push(change);
+	}
+	replace(b: Block) {
+		const next = this.blocks,
+			i = next.findIndex((x) => x.id === b.id);
+		ensure(i >= 0);
+		next[i] = b;
+		return this.edit(next, i);
+	}
+	input(b: Block) {
+		this.error = "";
+		this.retry = undefined;
+		this.draft = b;
+		this.status = "未保存";
+		this.render();
+		clearTimeout(this.timer);
+		this.timer = setTimeout(() => {
+			if (!this.busy && !this.error)
+				this.flush().catch(() => {
+					this.retry = () => this.run(() => {});
+					this.render();
+				});
+		}, 500);
+	}
+	fail(e: unknown) {
+		this.error = e instanceof Error ? e.message : "保存できませんでした";
+		this.status = "保存失敗";
+		this.render();
+	}
+	flush(): Promise<void> {
+		clearTimeout(this.timer);
+		if (this.pending) return this.pending;
+		if (!this.draft) return Promise.resolve();
+		this.pending = (async () => {
+			try {
+				while (this.draft) {
+					const b = this.draft;
+					this.status = "保存中";
+					this.render();
+					await this.replace(b);
+					if (this.draft === b) this.draft = undefined;
+				}
+				this.status = "保存済み";
+			} catch (e) {
+				this.fail(e);
+				throw e;
+			} finally {
+				this.pending = undefined;
+				this.render();
+			}
+		})();
+		return this.pending;
+	}
+	async run(action: () => unknown) {
+		if (this.busy) return;
+		this.busy = true;
+		this.error = "";
+		this.retry = undefined;
+		this.status = "保存中";
+		this.render();
+		try {
+			await this.flush();
+			this.status = "保存中";
+			await action();
+			this.status = "保存済み";
+		} catch (e) {
+			this.retry = () => this.run(this.draft ? () => {} : action);
+			this.fail(e);
+		} finally {
+			this.busy = false;
+			this.render();
+		}
+	}
 }

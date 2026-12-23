@@ -1,6 +1,8 @@
 import { defineConfig } from "@playwright/test";
 export default defineConfig({
-	timeout:60000,workers:2,testMatch: "**/*.spec.ts",
+	timeout: 60000,
+	workers: 2,
+	testMatch: "**/*.spec.ts",
 	webServer: {
 		command: "python3 -m http.server 4174 --directory dist --bind 127.0.0.1",
 		url: "http://127.0.0.1:4174",

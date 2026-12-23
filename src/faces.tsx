@@ -1,131 +1,601 @@
-import {useState,useRef,useEffect,type ReactNode} from "react"
-import {type Session,assets} from "./store"
-import {id,assign,region,ensure,type Block,type ImageInfo,type Rect,type Work,type Entry} from "./domain"
+import { useState, useRef, useEffect, type ReactNode } from "react";
+import { type Session, assets } from "./store";
+import {
+	id,
+	assign,
+	region,
+	ensure,
+	type Block,
+	type ImageInfo,
+	type Rect,
+	type Work,
+	type Entry,
+} from "./domain";
 
-function Picture({a,rect}:{a:ImageInfo,rect?:Rect}){
-const canvas=useRef<HTMLCanvasElement>(null)
-const [failed,fail]=useState(false)
-useEffect(()=>{
-const el=canvas.current
-if(!el)return
-let live=true
-const observer=new IntersectionObserver(events=>{
-if(!events.some(x=>x.isIntersecting))return
-observer.disconnect()
-async function load(node:HTMLCanvasElement){
-const file=await assets.get(a.id)
-ensure(file&&file.workId===a.workId)
-const url=URL.createObjectURL(new Blob([file.bytes],{type:file.mime}))
-try{
-const img=new Image();img.src=url;await img.decode()
-if(!live)return
-const {x,y,w,h}=rect??{x:0,y:0,w:a.width,h:a.height}
-const scale=Math.min(1,(rect?192:1200)/Math.max(w,h))
-node.width=Math.max(1,Math.round(w*scale));node.height=Math.max(1,Math.round(h*scale))
-const ctx=node.getContext("2d");ensure(ctx)
-ctx.drawImage(img,x,y,w,h,0,0,node.width,node.height)
-}finally{URL.revokeObjectURL(url)}
+function Picture({ a, rect }: { a: ImageInfo; rect?: Rect }) {
+	const canvas = useRef<HTMLCanvasElement>(null);
+	const [failed, fail] = useState(false);
+	useEffect(() => {
+		const el = canvas.current;
+		if (!el) return;
+		let live = true;
+		const observer = new IntersectionObserver(
+			(events) => {
+				if (!events.some((x) => x.isIntersecting)) return;
+				observer.disconnect();
+				async function load(node: HTMLCanvasElement) {
+					const file = await assets.get(a.id);
+					ensure(file && file.workId === a.workId);
+					const url = URL.createObjectURL(
+						new Blob([file.bytes], { type: file.mime }),
+					);
+					try {
+						const img = new Image();
+						img.src = url;
+						await img.decode();
+						if (!live) return;
+						const { x, y, w, h } = rect ?? {
+							x: 0,
+							y: 0,
+							w: a.width,
+							h: a.height,
+						};
+						const scale = Math.min(1, (rect ? 192 : 1200) / Math.max(w, h));
+						node.width = Math.max(1, Math.round(w * scale));
+						node.height = Math.max(1, Math.round(h * scale));
+						const ctx = node.getContext("2d");
+						ensure(ctx);
+						ctx.drawImage(img, x, y, w, h, 0, 0, node.width, node.height);
+					} finally {
+						URL.revokeObjectURL(url);
+					}
+				}
+				load(el).catch(() => {
+					if (live) fail(true);
+				});
+			},
+			{ rootMargin: "200px" },
+		);
+		observer.observe(el);
+		return () => {
+			live = false;
+			observer.disconnect();
+		};
+	}, [a, rect]);
+	return failed ? (
+		<small>画像読込失敗</small>
+	) : (
+		<canvas
+			aria-label={a.name}
+			ref={canvas}
+			style={{ aspectRatio: `${rect?.w ?? a.width}/${rect?.h ?? a.height}` }}
+		/>
+	);
 }
-load(el).catch(()=>{if(live)fail(true)})
-},{rootMargin:"200px"})
-observer.observe(el)
-return ()=>{live=false;observer.disconnect()}
-},[a,rect])
-return failed?<small>画像読込失敗</small>:<canvas aria-label={a.name} ref={canvas} style={{aspectRatio:`${rect?.w??a.width}/${rect?.h??a.height}`}}/>
+export function Portrait({ s, face }: { s: Session; face: string }) {
+	const f = s.work.faces.find((x) => x.id === face),
+		a = s.work.images.find((x) => x.id === f?.image);
+	return f && a ? (
+		<span className="portrait" title={f.name}>
+			<Picture a={a} rect={f.rect} />
+		</span>
+	) : null;
 }
-export function Portrait({s,face}:{s:Session,face:string}){
-const f=s.work.faces.find(x=>x.id===face),a=s.work.images.find(x=>x.id===f?.image)
-return f&&a?<span className="portrait" title={f.name}><Picture a={a} rect={f.rect}/></span>:null
+function Options({ items }: { items: Entry[] }) {
+	return items.map((x) => (
+		<option value={x.id} key={x.id}>
+			{x.name}
+		</option>
+	));
 }
-function Options({items}:{items:Entry[]}){return items.map(x=><option value={x.id} key={x.id}>{x.name}</option>)}
-function Filter({items,cats,label,children}:{items:(Entry&{category:string})[],cats:Entry[],label:string,children:(x:Entry)=>ReactNode}){
-const [query,search]=useState(""),[category,filter]=useState("*")
-const results=items.filter(x=>x.name.includes(query)&&(category==="*"||category===x.category))
-return <><div className="row"><input placeholder={`${label}検索`} aria-label={`${label}検索`} value={query} onChange={e=>search(e.target.value)}/>
-<select aria-label={`${label}絞り込み`} value={category} onChange={e=>filter(e.target.value)}><option value="*">全カテゴリ</option><option value="">未分類</option><Options items={cats}/></select></div>
-<div className="strip">{results.length?results.map(children):<small>{items.length?"該当なし":`${label}がありません`}</small>}</div></>
+function Filter({
+	items,
+	cats,
+	label,
+	children,
+}: {
+	items: (Entry & { category: string })[];
+	cats: Entry[];
+	label: string;
+	children: (x: Entry) => ReactNode;
+}) {
+	const [query, search] = useState(""),
+		[category, filter] = useState("*");
+	const results = items.filter(
+		(x) =>
+			x.name.includes(query) && (category === "*" || category === x.category),
+	);
+	return (
+		<>
+			<div className="row">
+				<input
+					placeholder={`${label}検索`}
+					aria-label={`${label}検索`}
+					value={query}
+					onChange={(e) => search(e.target.value)}
+				/>
+				<select
+					aria-label={`${label}絞り込み`}
+					value={category}
+					onChange={(e) => filter(e.target.value)}
+				>
+					<option value="*">全カテゴリ</option>
+					<option value="">未分類</option>
+					<Options items={cats} />
+				</select>
+			</div>
+			<div className="strip">
+				{results.length ? (
+					results.map(children)
+				) : (
+					<small>{items.length ? "該当なし" : `${label}がありません`}</small>
+				)}
+			</div>
+		</>
+	);
 }
-function categories(w:Work,type:string){return w.categories.filter(c=>c.type===type)}
-export function Library({s}:{s:Session}){
-const w=s.work
-const [key,select]=useState(""),[name,type]=useState(""),[standard,change]=useState<string>(),[aliases,rename]=useState(""),[cat,tag]=useState("")
-const [group,setGroup]=useState<"人物"|"表情">("人物"),[category,add]=useState("")
-const [person,choose]=useState(w.people[0]?.id??""),[image,show]=useState(w.images[0]?.id??"")
-const [expression,title]=useState(""),[label,groupFace]=useState("")
-const [file,upload]=useState<File>(),[cols,columns]=useState("4"),[rows,lines]=useState("2")
-const [cell,point]=useState([0,0])
-const a=w.images.find(x=>x.id===image)
-function entry(name:string){return {workId:w.id,id:id(),name:name.trim()}}
-function reset(){select("");type("");change(undefined);rename("");tag("")}
-return <>
-<h1>人物・顔グラ管理</h1>
-<details className="card"><summary>カテゴリを作成</summary>
-<select aria-label="分類対象" value={group} onChange={e=>setGroup(e.target.value==="人物"?"人物":"表情")}><option>人物</option><option>表情</option></select>
-<input placeholder="カテゴリ名" value={category} onChange={e=>add(e.target.value)}/>
-<button type="button" onClick={()=>s.run(async()=>{
-ensure(category.trim()&&!categories(w,group).some(c=>c.name===category.trim()),"未登録のカテゴリ名を入力してください")
-await s.write({...w,categories:[...w.categories,{...entry(category),type:group}]});add("")
-})}>カテゴリ追加</button></details>
-<section className="card"><h2>人物</h2>
-<Filter label="人物" items={w.people} cats={categories(w,"人物")}>{x=><button type="button" key={x.id} onClick={()=>{
-const p=w.people.find(v=>v.id===x.id);if(!p)return
-choose(p.id);select(p.id);type(p.name);change(p.standard);rename(p.aliases.join("\n"));tag(p.category)
-}}>{x.name}</button>}</Filter>
-<label>内部管理名<input value={name} onChange={e=>type(e.target.value)}/></label>
-<label>標準表示名<input value={standard??name} onChange={e=>change(e.target.value)}/></label>
-<label>別名（1行に1つ）<textarea rows={2} value={aliases} onChange={e=>rename(e.target.value)}/></label>
-<label>人物カテゴリ<select value={cat} onChange={e=>tag(e.target.value)}><option value="">未分類</option><Options items={categories(w,"人物")}/></select></label>
-<button className="primary" type="button" onClick={()=>s.run(async()=>{
-ensure(name.trim(),"内部管理名を入力してください")
-const p={...entry(name),id:key||id(),standard:standard??name,aliases:aliases.split("\n").filter(Boolean),category:cat}
-await s.write({...w,people:key?w.people.map(x=>x.id===key?p:x):[...w.people,p]})
-choose(p.id);reset()
-})}>{key?"人物を更新":"人物を登録"}</button>{key&&<button type="button" onClick={reset}>新規入力へ</button>}</section>
-<section className="card"><h2>元画像</h2>
-<input type="file" aria-label="画像ファイル" accept="image/*" onChange={e=>upload(e.target.files?.[0])}/>
-<button type="button" onClick={()=>{columns("1");lines("1")}}>1 × 1</button>
-<button type="button" onClick={()=>{columns("4");lines("2")}}>4 × 2</button>
-<div className="row"><label>列<input type="number" value={cols} onChange={e=>columns(e.target.value)}/></label><label>行<input type="number" value={rows} onChange={e=>lines(e.target.value)}/></label></div>
-<button type="button" disabled={!file} className="primary" onClick={()=>s.run(async()=>{
-if(!file)return
-const img=new Image(),url=URL.createObjectURL(file)
-try{img.src=url;await img.decode()}catch{throw Error("画像を読み込めません。別の画像を選択してください")}finally{URL.revokeObjectURL(url)}
-const item={...entry(file.name),width:img.naturalWidth,height:img.naturalHeight,cols:Number(cols),rows:Number(rows)}
-region(item,0,0)
-await s.write({...w,images:[...w.images,item]},[],[],file)
-show(item.id);point([0,0])
-})}>画像を登録</button>
-</section>
-<section className="card"><h2>表情</h2>
-{a?<><select aria-label="元画像" value={image} onChange={e=>{show(e.target.value);point([0,0])}}><Options items={w.images}/></select>
-<button type="button" className="grid" aria-label="画像のマスを選択" onClick={e=>{
-const r=e.currentTarget.getBoundingClientRect()
-point([Math.max(0,Math.min(a.cols-1,Math.floor((e.clientX-r.left)/r.width*a.cols))),Math.max(0,Math.min(a.rows-1,Math.floor((e.clientY-r.top)/r.height*a.rows)))])
-}}><Picture a={a}/><span style={{backgroundSize:`${100/a.cols}% ${100/a.rows}%`}}/><i style={{width:`${100/a.cols}%`,height:`${100/a.rows}%`,left:`${100*cell[0]/a.cols}%`,top:`${100*cell[1]/a.rows}%`}}/></button>
-<div className="row">{[a.cols,a.rows].map((n,i)=><label key={i===0?"col":"row"}>{i?"選択行":"選択列"}<input type="number" min={1} max={n} value={cell[i]+1} onChange={e=>{const v=Number(e.target.value);if(Number.isInteger(v)&&v>=1&&v<=n)point(i?[cell[0],v-1]:[v-1,cell[1]])}}/></label>)}</div></>:<small>画像がありません</small>}
-<label>人物を選択<select value={person} onChange={e=>choose(e.target.value)}><Options items={w.people}/></select></label>
-<input placeholder="表情名" value={expression} onChange={e=>title(e.target.value)}/>
-<label>表情カテゴリ<select value={label} onChange={e=>groupFace(e.target.value)}><option value="">未分類</option><Options items={categories(w,"表情")}/></select></label>
-<button type="button" className="primary" disabled={!a||!person} onClick={()=>s.run(async()=>{
-ensure(a&&expression.trim(),"表情名を入力してください")
-const face={...entry(expression),image:a.id,person,category:label,rect:region(a,cell[0],cell[1])}
-await s.write({...w,faces:[...w.faces,face]});title("")
-})}>表情を登録</button>
-<Filter label="表情" items={w.faces.filter(f=>f.person===person)} cats={categories(w,"表情")}>{f=><span key={f.id}><Portrait s={s} face={f.id}/>{f.name}</span>}</Filter>
-</section></>
+function categories(w: Work, type: string) {
+	return w.categories.filter((c) => c.type === type);
 }
-export function Picker({s,close,save}:{s:Session,close:()=>void,save:(b:Block)=>void}){
-const b=s.current,w=s.work
-const [person,choose]=useState(b.dialogue?.person??w.people[0]?.id),[key,select]=useState(b.dialogue?.face)
-const f=w.faces.find(x=>x.id===key&&x.person===person)
-const next=f?assign(w,s.all,b,f):undefined
-useEffect(()=>{document.body.style.overflow="hidden";return ()=>{document.body.style.overflow=""}},[])
-return <div className="shade"><button type="button" aria-label="閉じる" className="backdrop" onClick={close}/>
-<section className="sheet" aria-label="顔グラ選択">
-<div className="story">{f&&<Portrait s={s} face={f.id}/>}<span className="text"><b className="name">{next?.dialogue?.name}</b>{b.rawText}</span></div>
-{!w.faces.some(x=>x.person===person)&&<small>章一覧の「人物・顔グラ管理」で人物と表情を登録してください。</small>}
-<Filter items={w.people} cats={categories(w,"人物")} label="人物">{x=><button key={x.id} type="button" aria-pressed={person===x.id} onClick={()=>{choose(x.id);select(w.faces.find(v=>v.person===x.id)?.id)}}>{x.name}</button>}</Filter>
-<Filter items={w.faces.filter(x=>x.person===person)} cats={categories(w,"表情")} label="表情">{x=><button key={x.id} type="button" aria-label={x.name} aria-pressed={x.id===key} onClick={()=>select(x.id)}><Portrait s={s} face={x.id}/>{x.name}</button>}</Filter>
-<div className="row"><button type="button" onClick={close}>キャンセル</button>{b.dialogue&&<button type="button" onClick={()=>save({...b,dialogue:null})}>設定解除</button>}<button className="primary" type="button" disabled={!next} onClick={()=>next&&save(next)}>完了</button></div>
-</section></div>
+export function Library({ s }: { s: Session }) {
+	const w = s.work;
+	const [key, select] = useState(""),
+		[name, type] = useState(""),
+		[standard, change] = useState<string>(),
+		[aliases, rename] = useState(""),
+		[cat, tag] = useState("");
+	const [group, setGroup] = useState<"人物" | "表情">("人物"),
+		[category, add] = useState("");
+	const [person, choose] = useState(w.people[0]?.id ?? ""),
+		[image, show] = useState(w.images[0]?.id ?? "");
+	const [expression, title] = useState(""),
+		[label, groupFace] = useState("");
+	const [file, upload] = useState<File>(),
+		[cols, columns] = useState("4"),
+		[rows, lines] = useState("2");
+	const [cell, point] = useState([0, 0]);
+	const a = w.images.find((x) => x.id === image);
+	function entry(name: string) {
+		return { workId: w.id, id: id(), name: name.trim() };
+	}
+	function reset() {
+		select("");
+		type("");
+		change(undefined);
+		rename("");
+		tag("");
+	}
+	return (
+		<>
+			<h1>人物・顔グラ管理</h1>
+			<details className="card">
+				<summary>カテゴリを作成</summary>
+				<select
+					aria-label="分類対象"
+					value={group}
+					onChange={(e) =>
+						setGroup(e.target.value === "人物" ? "人物" : "表情")
+					}
+				>
+					<option>人物</option>
+					<option>表情</option>
+				</select>
+				<input
+					placeholder="カテゴリ名"
+					value={category}
+					onChange={(e) => add(e.target.value)}
+				/>
+				<button
+					type="button"
+					onClick={() =>
+						s.run(async () => {
+							ensure(
+								category.trim() &&
+									!categories(w, group).some((c) => c.name === category.trim()),
+								"未登録のカテゴリ名を入力してください",
+							);
+							await s.write({
+								...w,
+								categories: [
+									...w.categories,
+									{ ...entry(category), type: group },
+								],
+							});
+							add("");
+						})
+					}
+				>
+					カテゴリ追加
+				</button>
+			</details>
+			<section className="card">
+				<h2>人物</h2>
+				<Filter label="人物" items={w.people} cats={categories(w, "人物")}>
+					{(x) => (
+						<button
+							type="button"
+							key={x.id}
+							onClick={() => {
+								const p = w.people.find((v) => v.id === x.id);
+								if (!p) return;
+								choose(p.id);
+								select(p.id);
+								type(p.name);
+								change(p.standard);
+								rename(p.aliases.join("\n"));
+								tag(p.category);
+							}}
+						>
+							{x.name}
+						</button>
+					)}
+				</Filter>
+				<label>
+					内部管理名
+					<input value={name} onChange={(e) => type(e.target.value)} />
+				</label>
+				<label>
+					標準表示名
+					<input
+						value={standard ?? name}
+						onChange={(e) => change(e.target.value)}
+					/>
+				</label>
+				<label>
+					別名（1行に1つ）
+					<textarea
+						rows={2}
+						value={aliases}
+						onChange={(e) => rename(e.target.value)}
+					/>
+				</label>
+				<label>
+					人物カテゴリ
+					<select value={cat} onChange={(e) => tag(e.target.value)}>
+						<option value="">未分類</option>
+						<Options items={categories(w, "人物")} />
+					</select>
+				</label>
+				<button
+					className="primary"
+					type="button"
+					onClick={() =>
+						s.run(async () => {
+							ensure(name.trim(), "内部管理名を入力してください");
+							const p = {
+								...entry(name),
+								id: key || id(),
+								standard: standard ?? name,
+								aliases: aliases.split("\n").filter(Boolean),
+								category: cat,
+							};
+							await s.write({
+								...w,
+								people: key
+									? w.people.map((x) => (x.id === key ? p : x))
+									: [...w.people, p],
+							});
+							choose(p.id);
+							reset();
+						})
+					}
+				>
+					{key ? "人物を更新" : "人物を登録"}
+				</button>
+				{key && (
+					<button type="button" onClick={reset}>
+						新規入力へ
+					</button>
+				)}
+			</section>
+			<section className="card">
+				<h2>元画像</h2>
+				<input
+					type="file"
+					aria-label="画像ファイル"
+					accept="image/*"
+					onChange={(e) => upload(e.target.files?.[0])}
+				/>
+				<button
+					type="button"
+					onClick={() => {
+						columns("1");
+						lines("1");
+					}}
+				>
+					1 × 1
+				</button>
+				<button
+					type="button"
+					onClick={() => {
+						columns("4");
+						lines("2");
+					}}
+				>
+					4 × 2
+				</button>
+				<div className="row">
+					<label>
+						列
+						<input
+							type="number"
+							value={cols}
+							onChange={(e) => columns(e.target.value)}
+						/>
+					</label>
+					<label>
+						行
+						<input
+							type="number"
+							value={rows}
+							onChange={(e) => lines(e.target.value)}
+						/>
+					</label>
+				</div>
+				<button
+					type="button"
+					disabled={!file}
+					className="primary"
+					onClick={() =>
+						s.run(async () => {
+							if (!file) return;
+							const img = new Image(),
+								url = URL.createObjectURL(file);
+							try {
+								img.src = url;
+								await img.decode();
+							} catch {
+								throw Error("画像を読み込めません。別の画像を選択してください");
+							} finally {
+								URL.revokeObjectURL(url);
+							}
+							const item = {
+								...entry(file.name),
+								width: img.naturalWidth,
+								height: img.naturalHeight,
+								cols: Number(cols),
+								rows: Number(rows),
+							};
+							region(item, 0, 0);
+							await s.write(
+								{ ...w, images: [...w.images, item] },
+								[],
+								[],
+								file,
+							);
+							show(item.id);
+							point([0, 0]);
+						})
+					}
+				>
+					画像を登録
+				</button>
+			</section>
+			<section className="card">
+				<h2>表情</h2>
+				{a ? (
+					<>
+						<select
+							aria-label="元画像"
+							value={image}
+							onChange={(e) => {
+								show(e.target.value);
+								point([0, 0]);
+							}}
+						>
+							<Options items={w.images} />
+						</select>
+						<button
+							type="button"
+							className="grid"
+							aria-label="画像のマスを選択"
+							onClick={(e) => {
+								const r = e.currentTarget.getBoundingClientRect();
+								point([
+									Math.max(
+										0,
+										Math.min(
+											a.cols - 1,
+											Math.floor(((e.clientX - r.left) / r.width) * a.cols),
+										),
+									),
+									Math.max(
+										0,
+										Math.min(
+											a.rows - 1,
+											Math.floor(((e.clientY - r.top) / r.height) * a.rows),
+										),
+									),
+								]);
+							}}
+						>
+							<Picture a={a} />
+							<span
+								style={{ backgroundSize: `${100 / a.cols}% ${100 / a.rows}%` }}
+							/>
+							<i
+								style={{
+									width: `${100 / a.cols}%`,
+									height: `${100 / a.rows}%`,
+									left: `${(100 * cell[0]) / a.cols}%`,
+									top: `${(100 * cell[1]) / a.rows}%`,
+								}}
+							/>
+						</button>
+						<div className="row">
+							{[a.cols, a.rows].map((n, i) => (
+								<label key={i === 0 ? "col" : "row"}>
+									{i ? "選択行" : "選択列"}
+									<input
+										type="number"
+										min={1}
+										max={n}
+										value={cell[i] + 1}
+										onChange={(e) => {
+											const v = Number(e.target.value);
+											if (Number.isInteger(v) && v >= 1 && v <= n)
+												point(i ? [cell[0], v - 1] : [v - 1, cell[1]]);
+										}}
+									/>
+								</label>
+							))}
+						</div>
+					</>
+				) : (
+					<small>画像がありません</small>
+				)}
+				<label>
+					人物を選択
+					<select value={person} onChange={(e) => choose(e.target.value)}>
+						<Options items={w.people} />
+					</select>
+				</label>
+				<input
+					placeholder="表情名"
+					value={expression}
+					onChange={(e) => title(e.target.value)}
+				/>
+				<label>
+					表情カテゴリ
+					<select value={label} onChange={(e) => groupFace(e.target.value)}>
+						<option value="">未分類</option>
+						<Options items={categories(w, "表情")} />
+					</select>
+				</label>
+				<button
+					type="button"
+					className="primary"
+					disabled={!a || !person}
+					onClick={() =>
+						s.run(async () => {
+							ensure(a && expression.trim(), "表情名を入力してください");
+							const face = {
+								...entry(expression),
+								image: a.id,
+								person,
+								category: label,
+								rect: region(a, cell[0], cell[1]),
+							};
+							await s.write({ ...w, faces: [...w.faces, face] });
+							title("");
+						})
+					}
+				>
+					表情を登録
+				</button>
+				<Filter
+					label="表情"
+					items={w.faces.filter((f) => f.person === person)}
+					cats={categories(w, "表情")}
+				>
+					{(f) => (
+						<span key={f.id}>
+							<Portrait s={s} face={f.id} />
+							{f.name}
+						</span>
+					)}
+				</Filter>
+			</section>
+		</>
+	);
+}
+export function Picker({
+	s,
+	close,
+	save,
+}: {
+	s: Session;
+	close: () => void;
+	save: (b: Block) => void;
+}) {
+	const b = s.current,
+		w = s.work;
+	const [person, choose] = useState(b.dialogue?.person ?? w.people[0]?.id),
+		[key, select] = useState(b.dialogue?.face);
+	const f = w.faces.find((x) => x.id === key && x.person === person);
+	const next = f ? assign(w, s.all, b, f) : undefined;
+	useEffect(() => {
+		document.body.style.overflow = "hidden";
+		return () => {
+			document.body.style.overflow = "";
+		};
+	}, []);
+	return (
+		<div className="shade">
+			<button
+				type="button"
+				aria-label="閉じる"
+				className="backdrop"
+				onClick={close}
+			/>
+			<section className="sheet" aria-label="顔グラ選択">
+				<div className="story">
+					{f && <Portrait s={s} face={f.id} />}
+					<span className="text">
+						<b className="name">{next?.dialogue?.name}</b>
+						{b.rawText}
+					</span>
+				</div>
+				{!w.faces.some((x) => x.person === person) && (
+					<small>
+						章一覧の「人物・顔グラ管理」で人物と表情を登録してください。
+					</small>
+				)}
+				<Filter items={w.people} cats={categories(w, "人物")} label="人物">
+					{(x) => (
+						<button
+							key={x.id}
+							type="button"
+							aria-pressed={person === x.id}
+							onClick={() => {
+								choose(x.id);
+								select(w.faces.find((v) => v.person === x.id)?.id);
+							}}
+						>
+							{x.name}
+						</button>
+					)}
+				</Filter>
+				<Filter
+					items={w.faces.filter((x) => x.person === person)}
+					cats={categories(w, "表情")}
+					label="表情"
+				>
+					{(x) => (
+						<button
+							key={x.id}
+							type="button"
+							aria-label={x.name}
+							aria-pressed={x.id === key}
+							onClick={() => select(x.id)}
+						>
+							<Portrait s={s} face={x.id} />
+							{x.name}
+						</button>
+					)}
+				</Filter>
+				<div className="row">
+					<button type="button" onClick={close}>
+						キャンセル
+					</button>
+					{b.dialogue && (
+						<button
+							type="button"
+							onClick={() => save({ ...b, dialogue: null })}
+						>
+							設定解除
+						</button>
+					)}
+					<button
+						className="primary"
+						type="button"
+						disabled={!next}
+						onClick={() => next && save(next)}
+					>
+						完了
+					</button>
+				</div>
+			</section>
+		</div>
+	);
 }
