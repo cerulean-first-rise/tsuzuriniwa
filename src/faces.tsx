@@ -153,7 +153,15 @@ export function Library({ s }: { s: Session }) {
 	const [person, choose] = useState(w.people[0]?.id ?? ""),
 		[image, show] = useState(w.images[0]?.id ?? "");
 	const [drafts, setDrafts] = useState<
-		Record<string, { cells: Map<number, PresetSlot>; loaded: boolean }>
+		Record<
+			string,
+			{
+				cells: Map<number, PresetSlot>;
+				loaded: boolean;
+				sourceId?: string;
+				registered?: Map<number, PresetSlot>;
+			}
+		>
 	>({});
 	const [file, upload] = useState<File>(),
 		[cols, columns] = useState("4"),
@@ -161,25 +169,34 @@ export function Library({ s }: { s: Session }) {
 	const [cell, point] = useState([0, 0]);
 	const a = w.images.find((x) => x.id === image);
 	const target = `${image}:${person}`;
-	const { cells, loaded } = drafts[target] ?? {
+	const { cells, loaded, sourceId, registered } = drafts[target] ?? {
 		cells: new Map<number, PresetSlot>(),
 		loaded: false,
 	};
 	const index = cell[1] * (a?.cols ?? 1) + cell[0];
-	const current = cells.get(index);
+
 	const pending = [...cells.values()].filter((x) => x.name.trim());
 	const layout =
-		a && !loaded
-			? registeredSlots(w, a, person)
-			: new Map<number, PresetSlot>();
+		a && !loaded ? registeredSlots(w, a, person) : new Map(registered);
 	for (const [key, slot] of cells) {
 		if (slot.name.trim()) layout.set(key, slot);
 		else layout.delete(key);
 	}
-	function stage(next: Map<number, PresetSlot>, fromPreset = loaded) {
+	const current = cells.get(index) ?? layout.get(index);
+	function stage(
+		next: Map<number, PresetSlot>,
+		source = sourceId,
+		fromPreset = loaded,
+		base = registered,
+	) {
 		setDrafts((old) => ({
 			...old,
-			[target]: { cells: next, loaded: fromPreset },
+			[target]: {
+				cells: next,
+				loaded: fromPreset,
+				sourceId: source,
+				registered: base,
+			},
 		}));
 		if (s.error) {
 			s.error = "";
@@ -213,7 +230,11 @@ export function Library({ s }: { s: Session }) {
 			);
 			const rest = new Map(cells);
 			for (const slot of slots) rest.delete(slot.row * a.cols + slot.column);
-			stage(rest, loaded && rest.size > 0);
+			const base = new Map(registered);
+			if (loaded)
+				for (const slot of slots)
+					base.set(slot.row * a.cols + slot.column, slot);
+			stage(rest, sourceId, loaded, base);
 		});
 	}
 	function entry(name: string) {
@@ -341,7 +362,7 @@ export function Library({ s }: { s: Session }) {
 							if (!person && a && cells.size) {
 								setDrafts((old) => ({
 									...old,
-									[`${image}:${p.id}`]: { cells, loaded },
+									[`${image}:${p.id}`]: { cells, loaded, sourceId, registered },
 								}));
 							}
 							choose(p.id);
@@ -581,13 +602,13 @@ export function Library({ s }: { s: Session }) {
 						<div className="row">
 							<button
 								type="button"
-								disabled={!person || !current?.name.trim()}
+								disabled={!person || !cells.get(index)?.name.trim()}
 								onClick={() => register(false)}
 							>
 								表情を登録
 							</button>
 							{(pending.length > 1 ||
-								(pending.length === 1 && !current?.name.trim())) && (
+								(pending.length === 1 && !cells.get(index)?.name.trim())) && (
 								<button
 									type="button"
 									className="primary"
@@ -603,45 +624,49 @@ export function Library({ s }: { s: Session }) {
 						)}
 					</>
 				)}
-				<Presets
-					s={s}
-					image={a}
-					person={person}
-					layout={
-						a
-							? {
-									cols: a.cols,
-									rows: a.rows,
-									slots: [...layout.values()].sort(
-										(x, y) => x.row - y.row || x.column - y.column,
-									),
-								}
-							: undefined
-					}
-					load={(preset) => {
-						if (!a || preset.cols !== a.cols || preset.rows !== a.rows)
-							return false;
-						if (
-							cells.size &&
-							!window.confirm(
-								"入力中のマスをプリセットの内容に置き換えますか？ 登録済みの表情は変わりません。",
+				{a && (
+					<Presets
+						key={target}
+						s={s}
+						source={w.presets.find((p) => p.id === sourceId)}
+						onSaved={(key) => stage(cells, key)}
+						layout={{
+							cols: a.cols,
+							rows: a.rows,
+							slots: [...layout.values()]
+								.sort((x, y) => x.row - y.row || x.column - y.column)
+								.map((x) => ({ ...x, name: x.name.trim() })),
+						}}
+						load={(preset) => {
+							if (!a || preset.cols !== a.cols || preset.rows !== a.rows)
+								return false;
+							if (
+								cells.size &&
+								!window.confirm(
+									"入力中のマスをプリセットの内容に置き換えますか？ 登録済みの表情は変わりません。",
+								)
 							)
-						)
-							return false;
-						stage(
-							new Map(
-								preset.slots.map((x) => [x.row * a.cols + x.column, { ...x }]),
-							),
-							true,
-						);
-						const first = preset.slots[0];
-						point([first.column, first.row]);
-						document
-							.querySelector(".grid")
-							?.scrollIntoView({ block: "center" });
-						return true;
-					}}
-				/>
+								return false;
+							stage(
+								new Map(
+									preset.slots.map((x) => [
+										x.row * a.cols + x.column,
+										{ ...x },
+									]),
+								),
+								preset.id,
+								true,
+								new Map(),
+							);
+							const first = preset.slots[0];
+							point([first.column, first.row]);
+							document
+								.querySelector(".grid")
+								?.scrollIntoView({ block: "center" });
+							return true;
+						}}
+					/>
+				)}
 			</section>
 		</>
 	);
