@@ -1,0 +1,93 @@
+export const id=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("")
+export function ensure(ok:unknown,message="参照が一致しません。再読み込み前に入力を控えてください。"):asserts ok{if(!ok)throw Error(message)}
+export type Entry={id:string,workId:string,name:string}
+export type Person=Entry&{standard:string,aliases:string[],category:string}
+export type ImageInfo=Entry&{width:number,height:number,cols:number,rows:number}
+export type Rect={x:number,y:number,w:number,h:number}
+export type Face=Entry&{person:string,image:string,rect:Rect,category:string}
+export type Kind="会話"|"地の文"|"未設定"
+export type Block={id:string,workId:string,chapter:string,sortOrder:number,rawText:string,kind:Kind,manual:boolean,dialogue:null|{person:string,face:string,name:string}}
+export type Work={id:string,title:string,revision:number,updated:number,show:boolean,chapters:(Entry&{sortOrder:number})[],people:Person[],images:ImageInfo[],faces:Face[],categories:(Entry&{type:"人物"|"表情"})[],position?:{chapter:string,block?:string,index:number}}
+export function create(title:string):Work{
+ensure(title.trim(),"作品タイトルを入力してください")
+const workId=id()
+return {id:workId,title,revision:0,updated:Date.now(),show:true,chapters:[{id:id(),workId,name:"無題の章",sortOrder:0}],people:[],images:[],faces:[],categories:[]}
+}
+export const blank=(workId:string,chapter:string,rawText=""):Block=>({id:id(),workId,chapter,rawText,kind:"未設定",manual:false,dialogue:null,sortOrder:0})
+export function region(a:ImageInfo,c:number,r:number){
+const {width:w,height:h,cols,rows}=a
+ensure([cols,rows,c,r,w,h].every(Number.isSafeInteger)&&cols>0&&rows>0&&cols<=w&&rows<=h&&c>=0&&r>=0&&c<cols&&r<rows,"列・行は画像サイズ以内の正の整数を指定してください")
+const x=Math.floor(c*w/cols),y=Math.floor(r*h/rows)
+return {x,y,w:Math.floor((c+1)*w/cols)-x,h:Math.floor((r+1)*h/rows)-y}
+}
+export function validate(w:Work,blocks:Block[]){
+ensure(w.title.trim()&&w.chapters.length)
+const keys=new Set([w.id])
+for(const e of [...w.chapters,...w.people,...w.images,...w.categories,...w.faces]){
+ensure(e.workId===w.id&&!keys.has(e.id)&&e.name.trim(),"名前と作品の所属を確認してください")
+keys.add(e.id)
+}
+w.chapters.forEach((c,i)=>{ensure(c.sortOrder===i)})
+for(const a of w.images)region(a,0,0)
+const category=(key:string,type:string)=>!key||w.categories.some(x=>x.id===key&&x.type===type)
+for(const p of w.people)ensure(category(p.category,"人物"))
+const names=new Set<string>()
+for(const f of w.faces){
+const a=w.images.find(x=>x.id===f.image),{x,y,w:width,h}=f.rect
+ensure(a&&category(f.category,"表情")&&w.people.some(p=>p.id===f.person))
+ensure([x,y,width,h].every(Number.isSafeInteger)&&x>=0&&y>=0&&width>0&&h>0&&x+width<=a.width&&y+h<=a.height,"画像の範囲外です")
+const key=`${f.person}:${f.name.trim()}`
+ensure(!names.has(key),"同じ人物に同名の表情があります")
+names.add(key)
+}
+const counts=new Map(w.chapters.map(c=>[c.id,0]))
+for(const b of blocks){
+ensure(b.workId===w.id&&!keys.has(b.id)&&counts.get(b.chapter)===b.sortOrder)
+keys.add(b.id);counts.set(b.chapter,b.sortOrder+1)
+const d=b.dialogue
+if(d)ensure(b.kind==="会話"&&w.faces.some(f=>f.id===d.face&&f.person===d.person))
+}
+}
+export function assign(w:Work,all:Block[],b:Block,f:Face):Block{
+const p=w.people.find(x=>x.id===f.person),i=all.findIndex(x=>x.id===b.id)
+ensure(i>=0&&b.workId===w.id&&b.kind==="会話"&&p&&w.faces.some(x=>x.id===f.id&&x.person===p.id&&x.workId===w.id))
+const last=all.slice(0,i).findLast(x=>x.workId===w.id&&x.dialogue?.person===p.id)
+return {...b,dialogue:{person:p.id,face:f.id,name:b.dialogue?.person===p.id?b.dialogue.name:last?.dialogue?.name??p.standard}}
+}
+export type Token={start:number,end:number,text:string,reading?:string,dots?:boolean}
+export function parse(raw:string){
+const tokens:Token[]=[]
+let pos=0
+const plain=(end:number)=>{if(end>pos)tokens.push({start:pos,end,text:raw.slice(pos,end)})}
+for(const m of raw.matchAll(/《《([^《》]+)》》|(?:｜([^｜《》]+)|([\p{Script=Han}々]+))《([^《》]+)》/gu)){
+const start=m.index??0
+plain(start);pos=start+m[0].length
+tokens.push({start,end:pos,text:m[1]??m[2]??m[3],dots:!!m[1],reading:m[4]})
+}
+plain(raw.length);return tokens
+}
+export const segmenter=new Intl.Segmenter("ja",{granularity:"grapheme"})
+export function decorate(raw:string,t:Token,mode:"ルビ"|"傍点"|"削除",reading:string){
+const before=raw.slice(t.start,t.end)
+ensure(before===t.text||parse(raw).some(x=>x.start===t.start&&x.end===t.end&&x.text===t.text&&(x.reading||x.dots)),"既存の装飾と重なっています")
+if(mode!=="削除")ensure(!/[｜《》\n]/.test(t.text),"改行や装飾記号を含まない範囲を選んでください")
+if(mode==="ルビ")ensure(reading.trim()&&!/[｜《》\n]/.test(reading),"読みを入力してください（装飾記号・改行は不可）")
+const mark=t.reading&&!before.startsWith("｜")?"":"｜"
+const value=mode==="削除"?t.text:mode==="傍点"?`《《${t.text}》》`:`${mark+t.text}《${reading}》`
+return raw.slice(0,t.start)+value+raw.slice(t.end)
+}
+export function split(b:Block,start?:number,end=start){
+const s=b.rawText
+for(const t of parse(s))if(t.dots||t.reading)ensure(start===undefined?!s.slice(t.start,t.end).includes("\n"):start<=t.start||start>=t.end,"装飾の途中では分割できません")
+if(start!==undefined){
+ensure(start===end,"範囲選択を解除し、カーソルを置いてください")
+if(!start||start===s.length)return [b]
+ensure(segmenter.segment(s).containing(start)?.index===start,"文字の境界を選んでください")
+}
+const lines=start===undefined?s.split("\n").filter(x=>x.trim()):[s.slice(0,start),s.slice(start)]
+return lines.length?lines.map((rawText,i):Block=>{
+const kind=b.manual||start!==undefined?b.kind:rawText.trimStart().startsWith("「")?"会話":"地の文"
+return {...b,id:i?id():b.id,rawText,kind,dialogue:!i&&kind==="会話"?b.dialogue:null}
+}):[b]
+}
+export const merge=(a:Block,b:Block)=>({...a,rawText:[a.rawText,b.rawText].filter(Boolean).join("\n")})

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 test("保存、復帰、オリジンの分離", async ({ page }) => {
-	const url = "http://127.0.0.1:4173";
+	const url = "http://127.0.0.1:4174/probe.html";
 	await page.goto(url);
 	await expect(page.getByText("まだ保存していません")).toBeVisible();
 	expect(
@@ -14,7 +14,7 @@ test("保存、復帰、オリジンの分離", async ({ page }) => {
 	await page.getByRole("button", { name: "再読み込み" }).tap();
 	await expect(page.getByText("保存データを復元しました")).toBeVisible();
 	await expect(page.locator("strong")).toHaveText(value);
-	await page.goto("http://localhost:4173");
+	await page.goto("http://localhost:4174/probe.html");
 	await expect(page.getByText("まだ保存していません")).toBeVisible();
 	await page.goto(url);
 	await expect(page.locator("strong")).toHaveText(value);

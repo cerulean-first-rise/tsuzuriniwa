@@ -20,7 +20,7 @@ npm run e2e
 
 OS依存ライブラリが不足する場合は、対応Linuxで管理権限を確認し
 `npx playwright install-deps chromium webkit` を実行します。
-lintはBiome、単体テストはVitest、E2EはPlaywright（4173番を使用）。
+lintはBiome、単体テストはVitest、E2EはPlaywright（4174番を使用）。
 buildには型チェックを含みます。単独実行は `npm run typecheck`。
 開発時は `npm run dev`。同一の信頼できるLANから確認する場合のみ
 `npm run dev -- --host 0.0.0.0 --port 5173 --strictPort` を使用し、

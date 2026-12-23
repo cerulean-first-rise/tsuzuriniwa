@@ -2,11 +2,11 @@
 
 ## フェーズ0完了 ｜ iPhone実機で接続・保存・再読み込み後の復元に成功
 
-基点 main 5fed78c。エンジン本体は未着手。接続とダミー番号の保存だけを検証する。作業の区切りごとに更新する。
+基点 main 5fed78c。当時は本体未着手。接続とダミー番号の保存だけを検証する。作業の区切りごとに更新する。
 
 ## 新しいCodexタスクでの再構築
 
-1. seiyamatsumoto010111/novel-game-engine を選択する。未配置なら `git clone https://github.com/seiyamatsumoto010111/novel-game-engine.git` で取得し、リポジトリ直下へ移動する。PR統合前は `git switch codex/phase0-preview`、統合後は更新した main を使用する。
+1. seiyamatsumoto010111/novel-game-engine を選択する。未配置なら `git clone https://github.com/seiyamatsumoto010111/novel-game-engine.git` で取得し、リポジトリ直下へ移動する。PR統合前は `git switch codex/mvp`、統合後は更新した main を使用する。
 2. [README](../README.md)に沿い .nvmrc の Node、npm ci、PlaywrightのブラウザとOS依存を用意し、検査とビルドを実行する。依存バージョンは package-lock.json で管理する。
 3. 本人用 HTTP 3000 の設定と空きを確認し、READMEの手順で dist だけを配信する。環境ごとに現在のURLを取得し、応答確認後に本人へ伝える。認証設定や起動状態はGitに含まれない。
 
@@ -24,4 +24,11 @@
 
 - タスク切り替えと環境の休止復帰は未検証。現在のURLは環境とポートに対応する。別環境でも維持される保証はない。停止中は配信されず、再開時はURLを再確認する。
 - IndexedDBはブラウザのプロファイルとオリジン（スキーム・ホスト・ポート）に依存する。パスだけの変更では通常同じ領域。別オリジンには自動移行されない。プライベートブラウズ、サイトデータ消去や容量制約による消失にも注意。GitHubには保存されない。原稿は使用しない。
-- 次の工程はMVPのP0。エンジン本体は未着手。
+- 次の工程はMVPのP0。当時は本体未着手。
+
+## MVP（main dc08ba8 から開始）
+
+- Step 1　作品・章・ブロック・画像領域・表示名・文字境界の規則を追加。フェーズ0確認ページを probe.html に移し、検査対象を拡張。
+- Step 2　作品・章、原稿取り込み、構造編集、差分履歴、保存待ち制御、読者画面と装飾UIを接続。統合テスト前。
+- Step 3–4　元画像Blob、領域選択、人物と表情の検索、顔グラ選択シート、読者向け表示を追加。
+- P0統合　Chromium・WebKitでAT-E01/E02と接続ページの回帰テストが通過。WebKitの一時コンテキストでBlob書込エラーが再現したため、画像は無変換のArrayBufferとMIME型を保存し表示時にBlobを復元する。削除Undoの編集位置も修正。
