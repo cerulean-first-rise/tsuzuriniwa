@@ -895,7 +895,10 @@ test("AT-A03/N04/N07/C03 別の人物へ貼付、空の表示名、表情だけ�
 	await fill("表示名", "少女");
 	await tap("顔グラ変更");
 	await tap("笑顔");
-	await expect(p.locator(".sheet .portrait")).toHaveAttribute("title", "笑顔");
+	await expect(p.locator(".sheet .story .portrait")).toHaveAttribute(
+		"title",
+		"笑顔",
+	);
 	await expect(p.locator(".selected .portrait")).toHaveAttribute(
 		"title",
 		"通常",
