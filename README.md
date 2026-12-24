@@ -69,6 +69,10 @@ npm run build
 npm run e2e
 ```
 
+編集操作の計測は他のテストを止めてから `npm run bench:edit` を単独で実行します。
+一時ビルドと独立したブラウザで合成作品だけを使い、各周の数値をJSONで標準出力します。
+[条件と読み方](docs/PERFORMANCE_REVIEW.md)を参照してください。
+
 OS依存ライブラリが不足する場合は、対応Linuxで管理権限を確認し
 `npx playwright install-deps chromium webkit` を実行します。
 lintはBiome、単体テストはVitest、E2EはPlaywright（4174番を使用）。

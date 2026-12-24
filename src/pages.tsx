@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import {
 	type Block,
+	type Face,
 	assign,
 	blank,
 	split,
@@ -209,6 +210,87 @@ type Props = {
 	edit: (v: boolean) => void;
 	read: () => void;
 };
+type CardProps = Pick<Props, "s" | "edit"> & { b: Block; copied?: Face };
+function FaceActions({
+	s,
+	b,
+	copied,
+	edit,
+	active,
+}: CardProps & { active: boolean }) {
+	const d = b.dialogue;
+	return (
+		<div className="row">
+			{d && (
+				<button
+					type="button"
+					onClick={() => {
+						s.copied = d.face;
+						s.render();
+					}}
+				>
+					顔グラをコピー
+				</button>
+			)}
+			{copied && (
+				<button
+					className="primary"
+					type="button"
+					onClick={() =>
+						s.run(async () => {
+							const target = s.blocks[b.sortOrder];
+							await s.replace(assign(s.work, s.all, target, copied));
+							edit(active);
+						})
+					}
+				>
+					貼り付け
+				</button>
+			)}
+		</div>
+	);
+}
+// Session is mutable. Pass the block, clipboard and modal state explicitly.
+// Library/name settings are changed outside the editor and remount it.
+const PreviewCard = memo(function PreviewCard({
+	s,
+	b,
+	modal,
+	copied,
+	edit,
+}: CardProps & { modal: boolean }) {
+	const d = b.dialogue;
+	return (
+		<article data-kind={b.kind} id={b.id} className="card">
+			<div className="kind-heading">
+				<small>
+					{b.sortOrder + 1}　{b.kind}
+				</small>
+				{b.kind === "会話" && !d && <span>顔グラ未設定</span>}
+			</div>
+
+			<button
+				type="button"
+				className="link wide"
+				disabled={modal}
+				onClick={() =>
+					s.run(async () => {
+						await s.select(b.chapter, b.id);
+						edit(true);
+						jump(b.id);
+					})
+				}
+			>
+				<Story b={b} s={s} />
+				{!b.rawText && "空のブロック"}
+			</button>
+
+			{!modal && b.kind === "会話" && (
+				<FaceActions s={s} b={b} copied={copied} edit={edit} active={false} />
+			)}
+		</article>
+	);
+});
 export function Editor({ lock, s, editing, edit, read }: Props) {
 	const [insert, show] = useState<number>(),
 		[picker, pick] = useState(false),
@@ -227,8 +309,8 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 		observer.observe(document.body);
 		return () => observer.disconnect();
 	}, []);
-	function copy(face?: string) {
-		s.copied = face;
+	function clearCopy() {
+		s.copied = undefined;
 		s.render();
 	}
 	function change(
@@ -355,36 +437,22 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 			)}
 			{blocks.map((saved, i) => {
 				const active = editing && saved.id === current?.id;
-				const b = active ? (s.draft ?? saved) : saved,
+				if (!active)
+					return (
+						<div key={saved.id}>
+							<PreviewCard
+								b={saved}
+								s={s}
+								modal={modal}
+								copied={copied}
+								edit={edit}
+							/>
+							{insert === i + 1 && <div id="insert">{panel}</div>}
+						</div>
+					);
+				const b = s.draft ?? saved,
 					d = b.dialogue;
-				const faceActions = !modal && b.kind === "会話" && (
-					<div className="row">
-						{d && (
-							<button type="button" onClick={() => copy(d.face)}>
-								顔グラをコピー
-							</button>
-						)}
-						{copied && (
-							<button
-								className="primary"
-								type="button"
-								onClick={() =>
-									s.run(async () => {
-										const target = s.blocks[i];
-										await s.replace(assign(s.work, s.all, target, copied));
-										edit(active);
-									})
-								}
-							>
-								貼り付け
-							</button>
-						)}
-					</div>
-				);
-				const p =
-					active && d
-						? s.work.people.find((x) => x.id === d.person)
-						: undefined;
+				const p = d ? s.work.people.find((x) => x.id === d.person) : undefined;
 				function move(delta: number) {
 					change((list) => {
 						const [moved] = list.splice(i, 1);
@@ -408,36 +476,13 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 				}
 				return (
 					<div key={b.id}>
-						<article
-							data-kind={b.kind}
-							id={b.id}
-							className={`card ${active ? "selected" : ""}`}
-						>
+						<article data-kind={b.kind} id={b.id} className="card selected">
 							<div className="kind-heading">
 								<small>
 									{i + 1}　{b.kind}
 								</small>
-								{!active && b.kind === "会話" && !d && (
-									<span>顔グラ未設定</span>
-								)}
 							</div>
-							{!active ? (
-								<button
-									type="button"
-									className="link wide"
-									disabled={modal}
-									onClick={() =>
-										s.run(async () => {
-											await s.select(b.chapter, b.id);
-											edit(true);
-											jump(b.id);
-										})
-									}
-								>
-									<Story b={b} s={s} />
-									{!b.rawText && "空のブロック"}
-								</button>
-							) : mark ? (
+							{mark ? (
 								<Mark
 									b={b}
 									close={() => setMark(false)}
@@ -477,7 +522,15 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 											>
 												{d ? "顔グラ変更" : "＋ 顔グラ未設定"}
 											</button>
-											{faceActions}
+											{!modal && (
+												<FaceActions
+													s={s}
+													b={b}
+													copied={copied}
+													edit={edit}
+													active
+												/>
+											)}
 											{d && p && (
 												<>
 													<label>
@@ -638,7 +691,6 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 									</button>
 								</fieldset>
 							)}
-							{!active && faceActions}
 						</article>
 						{insert === i + 1 && <div id="insert">{panel}</div>}
 					</div>
@@ -690,7 +742,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 						{s.work.people.find((p) => p.id === copied.person)?.name} ·{" "}
 						{copied.name}
 					</span>
-					<button type="button" onClick={() => copy()}>
+					<button type="button" onClick={clearCopy}>
 						コピー解除
 					</button>
 				</div>

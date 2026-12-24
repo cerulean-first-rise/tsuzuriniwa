@@ -228,3 +228,44 @@ test("AT-B01/B03 取り込み先の章に限定した件数判定、永続化と
 	expect(s.blocks[1]).toMatchObject({ kind: "未設定", rawText: text });
 	expect(s.blocks[2].id).toBe(saved[1].id);
 });
+
+test("AT-PERF02 更新と挿入が混在し新規IDが他作品と衝突しても全体を戻す", async () => {
+	const a = await setup(),
+		b = await setup();
+	const base = blank(a.work.id, a.chapter, "原文");
+	const other = blank(b.work.id, b.chapter, "別作品");
+	await a.edit([base], 0);
+	await b.edit([other], 0);
+	const previous = a.work,
+		history = a.past.length;
+	const collision = { ...blank(a.work.id, a.chapter, "新規"), id: other.id };
+	await expect(
+		a.edit([{ ...base, rawText: "変更" }, collision], 1),
+	).rejects.toThrow();
+	expect(a.work).toBe(previous);
+	expect(a.past).toHaveLength(history);
+	expect((await openWork(a.work.id, () => {})).all).toEqual([base]);
+	expect((await openWork(b.work.id, () => {})).all).toEqual([other]);
+});
+
+test("AT-PERF02 章頭への挿入で既存行を削除せず順序と履歴を保存する", async () => {
+	const s = await setup();
+	const blocks = Array.from({ length: 25 }, (_, i) =>
+		blank(s.work.id, s.chapter, String(i)),
+	);
+	await s.edit(blocks, 0);
+	const original = s.all;
+	const remove = vi.spyOn(IDBObjectStore.prototype, "delete");
+	try {
+		await s.edit([blank(s.work.id, s.chapter, "先頭"), ...original], 0);
+		expect(remove).not.toHaveBeenCalled();
+	} finally {
+		remove.mockRestore();
+	}
+	const inserted = s.all;
+	expect(inserted.map((b) => b.sortOrder)).toEqual(inserted.map((_, i) => i));
+	await s.history(false);
+	expect((await openWork(s.work.id, () => {})).all).toEqual(original);
+	await s.history(true);
+	expect((await openWork(s.work.id, () => {})).all).toEqual(inserted);
+});

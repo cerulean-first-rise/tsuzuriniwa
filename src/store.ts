@@ -285,8 +285,17 @@ export class Session {
 				});
 				added.push({ id: image.id, size: file.size, mime: file.type });
 			}
-			if (remove.length) await rows.bulkDelete(remove.map((x) => x.id));
-			if (put.length) await rows.bulkAdd(put);
+			// Only replace keys whose complete previous value was checked above.
+			// New keys still use add, so a collision cannot overwrite another work.
+			const replace: Block[] = [],
+				insert: Block[] = [];
+			for (const b of put) {
+				if (removed.delete(b.id)) replace.push(b);
+				else insert.push(b);
+			}
+			if (removed.size) await rows.bulkDelete([...removed]);
+			if (replace.length) await rows.bulkPut(replace);
+			if (insert.length) await rows.bulkAdd(insert);
 			await works.put(next);
 			const cache = await sizes.get(w.id);
 			if (cache?.revision === w.revision) {

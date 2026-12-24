@@ -18,6 +18,40 @@ import {
 	registerLayout,
 } from "./domain";
 
+// Share only in-flight work for the same immutable image in this session.
+// No decoded images survive in the registry after success, failure or unmount.
+type Request = { image: Promise<HTMLImageElement | undefined>; users: number };
+const pending = new WeakMap<ImageInfo, Request>();
+async function decode(a: ImageInfo, current: () => boolean) {
+	const file = await assets.get(a.id);
+	if (!current()) return;
+	ensure(file && file.workId === a.workId);
+	const url = URL.createObjectURL(new Blob([file.bytes], { type: file.mime }));
+	try {
+		const img = new Image();
+		img.src = url;
+		await img.decode();
+		return img;
+	} finally {
+		URL.revokeObjectURL(url);
+	}
+}
+function acquire(a: ImageInfo) {
+	let request = pending.get(a);
+	if (!request) {
+		const next: Request = {
+			users: 0,
+			image: decode(a, () => pending.get(a) === next).finally(() => {
+				if (pending.get(a) === next) pending.delete(a);
+			}),
+		};
+		pending.set(a, next);
+		request = next;
+	}
+	request.users++;
+	return request;
+}
+
 function Picture({ a, rect }: { a: ImageInfo; rect?: Rect }) {
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [failed, fail] = useState(false);
@@ -25,37 +59,28 @@ function Picture({ a, rect }: { a: ImageInfo; rect?: Rect }) {
 		const el = canvas.current;
 		if (!el) return;
 		let live = true;
+		let request: Request | undefined;
 		const observer = new IntersectionObserver(
 			(events) => {
-				if (!events.some((x) => x.isIntersecting)) return;
+				if (!live || !events.some((x) => x.isIntersecting)) return;
 				observer.disconnect();
 				async function load(node: HTMLCanvasElement) {
-					const file = await assets.get(a.id);
-					if (!live) return;
-					ensure(file && file.workId === a.workId);
-					const url = URL.createObjectURL(
-						new Blob([file.bytes], { type: file.mime }),
-					);
-					try {
-						const img = new Image();
-						img.src = url;
-						await img.decode();
-						if (!live) return;
-						const { x, y, w, h } = rect ?? {
-							x: 0,
-							y: 0,
-							w: a.width,
-							h: a.height,
-						};
-						const scale = Math.min(1, (rect ? 192 : 1200) / Math.max(w, h));
-						node.width = Math.max(1, Math.round(w * scale));
-						node.height = Math.max(1, Math.round(h * scale));
-						const ctx = node.getContext("2d");
-						ensure(ctx);
-						ctx.drawImage(img, x, y, w, h, 0, 0, node.width, node.height);
-					} finally {
-						URL.revokeObjectURL(url);
-					}
+					request = acquire(a);
+					const img = await request.image;
+					request = undefined;
+					if (!live || !img) return;
+					const { x, y, w, h } = rect ?? {
+						x: 0,
+						y: 0,
+						w: a.width,
+						h: a.height,
+					};
+					const scale = Math.min(1, (rect ? 192 : 1200) / Math.max(w, h));
+					node.width = Math.max(1, Math.round(w * scale));
+					node.height = Math.max(1, Math.round(h * scale));
+					const ctx = node.getContext("2d");
+					ensure(ctx);
+					ctx.drawImage(img, x, y, w, h, 0, 0, node.width, node.height);
 				}
 				load(el).catch(() => {
 					if (live) fail(true);
@@ -66,6 +91,8 @@ function Picture({ a, rect }: { a: ImageInfo; rect?: Rect }) {
 		observer.observe(el);
 		return () => {
 			live = false;
+			if (request && --request.users === 0 && pending.get(a) === request)
+				pending.delete(a);
 			observer.disconnect();
 		};
 	}, [a, rect]);

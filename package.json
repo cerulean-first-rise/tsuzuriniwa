@@ -8,7 +8,8 @@
 	"scripts": {
 		"dev": "vite",
 		"typecheck": "tsc --noEmit",
-		"lint": "biome lint *.ts *.tsx src tests",
+		"lint": "biome lint *.ts *.tsx src tests tools",
+		"bench:edit": "node tools/edit-bench.mjs",
 		"test": "vitest run",
 		"build": "npm run typecheck && vite build",
 		"e2e": "playwright test",

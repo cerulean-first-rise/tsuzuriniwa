@@ -2179,3 +2179,41 @@ test("AT-QA03 画像表示に失敗しても別の画像で再開できる", asy
 	await expect(p.locator(".grid canvas")).toHaveJSProperty("width", 64);
 	await expect(p.getByText("画像読込失敗")).toHaveCount(0);
 });
+
+test("AT-PERF03 同じ元画像の2表情を同時表示し、別のマスを正しく描画する", async ({
+	page: p,
+}) => {
+	test.setTimeout(90000);
+	const { create, people, tap, paste } = ui(p);
+	await create();
+	await people();
+	await p.getByRole("button", { name: /無題の章/ }).click();
+	await paste("「会話」");
+	await p.locator("article .link").click();
+	await p.evaluate(() => {
+		const decode = HTMLImageElement.prototype.decode;
+		let count = 0;
+		HTMLImageElement.prototype.decode = async function () {
+			document.body.dataset.decodes = String(++count);
+			await decode.call(this);
+		};
+	});
+	await tap("＋ 顔グラ未設定");
+	const faces = p.locator(".sheet .portrait canvas");
+	await expect(faces).toHaveCount(2);
+	for (const i of [0, 1])
+		await expect(faces.nth(i)).toHaveJSProperty("width", 144);
+	const colors = await faces.evaluateAll((els) =>
+		els.map(
+			(el) =>
+				(el as HTMLCanvasElement).getContext("2d")?.getImageData(5, 5, 1, 1)
+					.data[1],
+		),
+	);
+	expect(colors[0]).not.toBe(colors[1]);
+	await expect(p.locator("body")).toHaveAttribute("data-decodes", "1");
+	await tap("キャンセル");
+	await tap("＋ 顔グラ未設定");
+	await expect(faces.first()).toHaveJSProperty("width", 144);
+	await expect(p.locator("body")).toHaveAttribute("data-decodes", "2");
+});
