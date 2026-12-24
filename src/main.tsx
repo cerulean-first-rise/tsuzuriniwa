@@ -63,6 +63,7 @@ function App() {
 				<aside role="alert">
 					読み込み・保存失敗　{error}
 					<button
+						className="primary"
 						type="button"
 						onClick={() => {
 							fail("");
@@ -165,13 +166,19 @@ function App() {
 									? s.work.chapters.find((c) => c.id === s.chapter)?.name
 									: s.work.title}
 							</b>
-							<small role="status">{s.status}</small>
+							<small
+								className={s.status === "保存失敗" ? "danger" : undefined}
+								role="status"
+							>
+								{s.status}
+							</small>
 						</nav>
 					)}
 					{s.error && (
 						<aside role="alert">
 							{s.status}　{s.error}
 							<button
+								className="primary"
 								type="button"
 								onClick={s.retry ?? (() => s.run(() => {}))}
 							>
@@ -247,6 +254,7 @@ function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
 			{w.chapters.map((c) => (
 				<div key={c.id} className="card chapter-card">
 					<button
+						aria-pressed={key === c.id}
 						type="button"
 						className="link"
 						onClick={() =>

@@ -50,12 +50,21 @@ function Probe() {
 			<h1>接続・保存テスト</h1>
 			保存後に再読み込みして、同じテスト番号が表示されるか確認してください。
 			<section aria-live="polite">
-				<small>{message}</small>
+				<small className={message.includes("失敗") ? "danger" : undefined}>
+					{message}
+				</small>
 				<strong>{value || "番号なし"}</strong>
-				<button type="button" disabled={busy} onClick={save}>
+				<button
+					className="primary"
+					type="button"
+					disabled={busy}
+					onClick={save}
+				>
 					ダミーデータを保存
 				</button>
-				<button type="button" onClick={() => location.reload()}>再読み込み</button>
+				<button type="button" onClick={() => location.reload()}>
+					再読み込み
+				</button>
 			</section>
 			<small>
 				保存先はこのブラウザの IndexedDB

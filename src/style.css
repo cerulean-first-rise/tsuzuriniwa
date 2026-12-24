@@ -1,3 +1,4 @@
+@import "./controls.css";
 small {
 	display: block;
 	color: #576e70;
@@ -17,7 +18,7 @@ nav b {
 	color: #233d40;
 	background: #f8f6ef;
 	--ink: #194647;
-	--rust: #ac492b;
+
 	--line: #e1e2d8;
 	--serif: "Yu Mincho", "Hiragino Mincho ProN", serif;
 }
@@ -63,7 +64,7 @@ h2,
 }
 .brand i {
 	font: 20px var(--serif);
-	background: var(--rust);
+	background: var(--ink);
 	color: white;
 	padding: 4px 6px;
 	border-radius: 7px;
@@ -111,55 +112,29 @@ h2,
 .book small {
 	margin: 6px 0 12px;
 }
-.selected {
-	border-color: #639591;
+input,
+textarea,
+select {
+	font: inherit;
+	color: inherit;
+	border-radius: 10px;
+	min-height: 44px;
+	touch-action: manipulation;
 }
 button,
 input,
 textarea,
 select,
 summary {
-	font: inherit;
-	color: inherit;
-	border: none;
-	border-radius: 10px;
-	min-height: 44px;
 	max-width: 100%;
-	touch-action: manipulation;
-}
-button,
-summary {
-	font-size: 14px;
-	font-weight: 600;
-	background: #e8eeea;
-	padding: 10px 12px;
-	cursor: pointer;
-	margin: 3px 1px;
-}
-button:disabled {
-	opacity: 0.45;
-	cursor: default;
-}
-.primary {
-	background: var(--rust);
-	color: white;
-	box-shadow: 0 2px 0 #75341e;
-}
-[aria-pressed="true"],
-.active {
-	background: var(--ink);
-	color: white;
-	box-shadow:
-		inset 0 0 0 2px var(--ink),
-		inset 0 0 0 3px #b9dad0;
 }
 .wide,
-input:not([type="checkbox"]),
+input:where(:not([type="checkbox"])),
 textarea,
 select {
 	width: 100%;
 }
-input:not([type="checkbox"]),
+input:where(:not([type="checkbox"])),
 textarea,
 select {
 	font-size: 16px;
@@ -226,7 +201,6 @@ nav,
 	z-index: 2;
 }
 .link {
-	background: none;
 	text-align: left;
 	padding: 4px;
 	font-weight: 400;
@@ -242,18 +216,12 @@ aside {
 	width: 90%;
 	max-width: 570px;
 	padding: 14px;
-	background: #ffe6da;
-	color: #78301c;
 	z-index: 20;
 	border-radius: 12px;
 	box-shadow: 0 8px 38px #18242130;
 }
-.danger,
 .unknown {
-	color: var(--rust);
-}
-summary {
-	background: none;
+	color: #684e15;
 }
 .story {
 	align-items: flex-start;
@@ -266,7 +234,7 @@ summary {
 }
 .name {
 	display: block;
-	color: #a64c31;
+	color: var(--ink);
 	font: 600 15px system-ui;
 }
 .dots {
@@ -284,8 +252,7 @@ summary {
 	font-size: 18px;
 }
 .marked {
-	color: #983e24;
-	background: #fae7d7;
+	text-decoration: underline dotted;
 }
 .portrait {
 	display: block;
@@ -301,6 +268,8 @@ summary {
 	display: block;
 }
 .grid {
+	border: none;
+	margin-inline: 0;
 	position: relative;
 	padding: 0;
 	width: 100%;
@@ -324,8 +293,9 @@ summary {
 }
 .grid i {
 	box-shadow:
-		inset 0 0 0 4px #ffb834,
-		inset 0 0 0 6px #312c28;
+		inset 0 0 0 3px var(--selection),
+		inset 0 0 0 5px white;
+	background: rgb(180 221 255 / 22%);
 }
 .strip {
 	overflow-x: auto;
@@ -346,6 +316,7 @@ summary {
 	justify-content: flex-end;
 }
 .backdrop {
+	border: none;
 	position: static;
 	flex: 1;
 	min-height: 0;
@@ -387,7 +358,9 @@ main:has(.reader) {
 	padding: 16px 4px;
 	font-size: 19px;
 }
-.paper button {
+.paper button.link {
+	background: transparent;
+	border: none;
 	border-bottom: 1px solid var(--line);
 	border-radius: 0;
 	padding: 18px 0;
@@ -409,8 +382,6 @@ article {
 	pointer-events: auto;
 	box-shadow: 0 2px 12px #17313419;
 	font-size: 12px;
-	color: #fff;
-	background: var(--rust);
 }
 .clipboard {
 	position: sticky;
@@ -445,30 +416,6 @@ article {
 .tools button {
 	padding-inline: 6px;
 }
-.tools button,
-.reader-link {
-	border: 1px solid #48716f;
-	background: white;
-	color: var(--ink);
-	box-shadow: 0 2px 0 #c5d3cf;
-}
-button.reader-link {
-	border-color: var(--rust);
-	color: #913719;
-	background: #fff3ea;
-	box-shadow: 0 2px 0 #e2bda8;
-}
-.tools button:disabled {
-	opacity: 1;
-	color: #697370;
-	border-color: #d6dad7;
-	background: #eeefec;
-	box-shadow: none;
-}
-button:not(:disabled):active {
-	filter: brightness(0.93);
-}
-
 .face-settings,
 .presets {
 	background: #f3f7f4;
@@ -478,8 +425,6 @@ button:not(:disabled):active {
 	padding: 12px;
 }
 .face-settings > .facebtn {
-	background: white;
-	border: 1px solid #48716f;
 	width: 100%;
 	justify-content: center;
 }
@@ -506,9 +451,4 @@ button:not(:disabled):active {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
 	margin-top: 6px;
-}
-.category-manager summary {
-	background: #fff3ea;
-	border: 1px solid var(--rust);
-	color: #913719;
 }

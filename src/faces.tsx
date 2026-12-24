@@ -68,7 +68,7 @@ function Picture({ a, rect }: { a: ImageInfo; rect?: Rect }) {
 		};
 	}, [a, rect]);
 	return failed ? (
-		<small>画像読込失敗</small>
+		<small className="danger">画像読込失敗</small>
 	) : (
 		<canvas
 			aria-label={a.name}
@@ -157,6 +157,7 @@ function CategoryManager({ s, group }: { s: Session; group: "人物" | "表情" 
 					onChange={(e) => setValue(e.target.value)}
 				/>
 				<button
+					className="primary"
 					type="button"
 					disabled={!name}
 					onClick={() =>
@@ -538,6 +539,7 @@ export function Library({ s }: { s: Session }) {
 					onChange={(e) => upload(e.target.files?.[0])}
 				/>
 				<button
+					aria-pressed={cols === "1" && rows === "1"}
 					type="button"
 					onClick={() => {
 						columns("1");
@@ -547,6 +549,7 @@ export function Library({ s }: { s: Session }) {
 					1 × 1
 				</button>
 				<button
+					aria-pressed={cols === "4" && rows === "2"}
 					type="button"
 					onClick={() => {
 						columns("4");
@@ -731,6 +734,7 @@ export function Library({ s }: { s: Session }) {
 						</small>
 						<div className="row">
 							<button
+								className="primary"
 								type="button"
 								disabled={!person || !cells.get(index)?.name.trim()}
 								onClick={() => register(false)}
@@ -882,6 +886,7 @@ export function Picker({
 					</button>
 					{b.dialogue && (
 						<button
+							className="danger"
 							type="button"
 							onClick={() => save({ ...b, dialogue: null })}
 						>

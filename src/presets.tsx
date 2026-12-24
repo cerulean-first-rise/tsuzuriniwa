@@ -68,7 +68,7 @@ export function Presets({
 					</select>
 					<button
 						type="button"
-						className="wide"
+						className="primary wide"
 						disabled={mismatch}
 						onClick={() => {
 							if (load(preset)) {
@@ -112,7 +112,7 @@ export function Presets({
 				<button
 					type="button"
 					disabled={!canSave || source?.name === name.trim()}
-					className={source ? "" : "primary"}
+					className="primary"
 					onClick={() => save()}
 				>
 					{source ? "別名で保存" : "プリセットを保存"}

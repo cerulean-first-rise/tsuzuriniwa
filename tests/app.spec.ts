@@ -1328,3 +1328,71 @@ test("AT-F16/F17 表情編集とカテゴリの分離、参照と配置を維持
 	await expect(btn("真顔")).toHaveAttribute("aria-pressed", "true");
 	await expect(btn("笑顔")).toBeVisible();
 });
+
+test("AT-UI01 操作・選択・開閉・無効・危険の視覚的な区別", async ({
+	page: p,
+}) => {
+	const { btn, tap, create, fill, paste } = ui(p);
+	const action = "rgb(21, 83, 78)",
+		white = "rgb(255, 255, 255)",
+		neutral = "rgb(241, 243, 245)",
+		chosen = "rgb(220, 240, 255)",
+		gray = "rgb(226, 229, 232)",
+		red = "rgb(163, 33, 50)";
+	await expect(btn("＋ 作品を作成")).toHaveCSS("background-color", action);
+	await create();
+	const chapter = p.locator(".chapter-card .link");
+	await expect(chapter).toHaveCSS("background-color", neutral);
+	await tap("改名");
+	await expect(chapter).toHaveCSS("background-color", chosen);
+	await tap("取消");
+	await tap("人物・顔グラ管理");
+	const summaries = p.locator(".category-manager summary");
+	await expect(summaries).toHaveCount(2);
+	for (const summary of await summaries.all()) {
+		await expect(summary).toHaveCSS("background-color", "rgb(242, 244, 245)");
+		const arrow = () =>
+			summary.evaluate((el) => getComputedStyle(el, "::after").transform);
+		const closed = await arrow();
+		expect(closed).not.toBe("none");
+		await summary.tap();
+		expect(await arrow()).not.toBe(closed);
+		const add = btn("カテゴリ追加");
+		await expect(add).toBeDisabled();
+		await expect(add).toHaveCSS("background-color", gray);
+		await expect(add).toHaveCSS("border-top-style", "dashed");
+		await p.locator(".category-manager[open] input").fill("テスト");
+		await expect(add).toBeEnabled();
+		await expect(add).toHaveCSS("background-color", action);
+		await expect(add).toHaveCSS("color", white);
+		await expect(add).toHaveCSS("border-top-style", "solid");
+		await add.tap();
+		await expect(add).toBeDisabled();
+		await summary.tap();
+	}
+	await fill("内部管理名", "楓");
+	await tap("人物を登録");
+	await expect(btn("楓")).toHaveCSS("background-color", neutral);
+	await tap("楓");
+	await expect(btn("楓")).toHaveCSS("background-color", chosen);
+	await expect(btn("楓")).toHaveCSS("box-shadow", /inset/);
+	expect(
+		await btn("楓").evaluate((e) => getComputedStyle(e, "::after").content),
+	).not.toBe("none");
+	await expect(btn("‹ 章一覧")).toHaveCSS("background-color", white);
+	await tap("‹ 章一覧");
+	await chapter.tap();
+	await paste("「朝」");
+	await p.locator("article .link").tap();
+	await expect(btn("会話")).toHaveCSS("background-color", chosen);
+	await expect(btn("改行分割")).toHaveCSS("background-color", action);
+	await p.locator("summary").tap();
+	await expect(btn("削除")).toHaveCSS("border-top-color", red);
+	await expect(btn("上へ")).toHaveCSS("background-color", gray);
+	await tap("読者画面");
+	await expect(btn("‹ 編集に戻る")).toHaveCSS("background-color", white);
+	await expect(btn("次へ")).toHaveCSS("background-color", gray);
+	expect(
+		await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+	).toBe(true);
+});

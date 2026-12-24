@@ -116,8 +116,8 @@ function Mark({
 					(chosen && chosen.start <= t.start && chosen.end >= t.end)
 						? "active"
 						: t.reading || t.dots
-							? "marked"
-							: ""
+							? "choice marked"
+							: "choice"
 				}
 				onClick={() => tap(t)}
 			>
@@ -156,18 +156,30 @@ function Mark({
 								value={reading}
 								onChange={(e) => type(e.target.value)}
 							/>
-							<button type="button" onClick={() => apply("ルビ")}>
+							<button
+								className="primary"
+								type="button"
+								onClick={() => apply("ルビ")}
+							>
 								{chosen.reading ? "読み変更" : "ルビ"}
 							</button>
 						</>
 					)}
 					{!chosen.dots && !chosen.reading && (
-						<button type="button" onClick={() => apply("傍点")}>
+						<button
+							className="primary"
+							type="button"
+							onClick={() => apply("傍点")}
+						>
 							傍点
 						</button>
 					)}
 					{(chosen.dots || chosen.reading) && (
-						<button type="button" onClick={() => apply("削除")}>
+						<button
+							className="danger"
+							type="button"
+							onClick={() => apply("削除")}
+						>
 							装飾削除
 						</button>
 					)}
@@ -318,12 +330,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 				>
 					やり直す
 				</button>
-				<button
-					type="button"
-					className="reader-link"
-					disabled={modal}
-					onClick={() => s.run(read)}
-				>
+				<button type="button" disabled={modal} onClick={() => s.run(read)}>
 					読者画面
 				</button>
 			</div>
@@ -349,6 +356,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 						)}
 						{copied && (
 							<button
+								className="primary"
 								type="button"
 								onClick={() =>
 									s.run(async () => {
@@ -459,6 +467,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 													{[...new Set([p.standard, ...p.aliases])].map(
 														(name) => (
 															<button
+																aria-pressed={d.name === name}
 																type="button"
 																key={name}
 																onClick={() =>
@@ -483,10 +492,18 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 										onChange={(e) => s.input({ ...b, rawText: e.target.value })}
 									/>
 									<div className="row">
-										<button type="button" onClick={() => divide(false)}>
+										<button
+											className="primary"
+											type="button"
+											onClick={() => divide(false)}
+										>
 											位置分割
 										</button>
-										<button type="button" onClick={() => divide(true)}>
+										<button
+											className="primary"
+											type="button"
+											onClick={() => divide(true)}
+										>
 											改行分割
 										</button>
 										<button
@@ -499,6 +516,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 									<details>
 										<summary>挿入・移動・結合・削除</summary>
 										<button
+											className="primary"
 											type="button"
 											onClick={() =>
 												s.run(() => {
@@ -509,10 +527,15 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 										>
 											直後に原稿挿入
 										</button>
-										<button type="button" onClick={() => addBlank(i + 1)}>
+										<button
+											className="primary"
+											type="button"
+											onClick={() => addBlank(i + 1)}
+										>
 											空ブロック追加
 										</button>
 										<button
+											className="primary"
 											type="button"
 											disabled={!i}
 											onClick={() => move(-1)}
@@ -520,6 +543,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 											上へ
 										</button>
 										<button
+											className="primary"
 											type="button"
 											disabled={i === blocks.length - 1}
 											onClick={() => move(1)}
@@ -528,6 +552,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 										</button>
 										{!!i && (
 											<button
+												className="primary"
 												type="button"
 												onClick={() => {
 													const prev = blocks[i - 1];
@@ -594,7 +619,11 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 							＋ 原稿を貼り付け
 						</button>
 					)}
-					<button type="button" onClick={() => addBlank(blocks.length)}>
+					<button
+						className="primary"
+						type="button"
+						onClick={() => addBlank(blocks.length)}
+					>
 						空ブロック追加
 					</button>
 				</div>
@@ -668,7 +697,7 @@ export function Reader({ s, back }: { s: Session; back: () => void }) {
 	return (
 		<div className="reader">
 			<div className="row">
-				<button type="button" className="reader-link" onClick={back}>
+				<button type="button" onClick={back}>
 					‹ 編集に戻る
 				</button>
 				{current && (
