@@ -1396,3 +1396,47 @@ test("AT-UI01 操作・選択・開閉・無効・危険の視覚的な区別", 
 		await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
 	).toBe(true);
 });
+test("AT-BK01 画像と原稿をZIPに保存して同名で復元", async ({ page: p }) => {
+	test.setTimeout(100000);
+	const { tap, fill, create, people, paste, face } = ui(p);
+	await create();
+	await people();
+	await tap("人物・顔グラ管理");
+	await fill("プリセット名", "基本");
+	await tap("プリセットを保存");
+	await tap("‹ 章一覧");
+	await p.getByRole("button", { name: /無題の章/ }).click();
+	await paste("「朝」");
+	await p.locator("article .link").click();
+	await face("通常");
+	await fill("本文", "「夜」\n　星");
+	await tap("‹ 章一覧");
+	await tap("‹ 作品棚");
+	const requests: string[] = [];
+	p.on("request", (r) => {
+		if (/^https?:/.test(r.url())) requests.push(r.url());
+	});
+	await p.getByText("バックアップ・復元", { exact: true }).click();
+	await p.getByLabel("バックアップ対象").selectOption({ index: 1 });
+	await tap("ZIPを作成");
+	await expect(p.getByRole("status")).toContainText("作成しました");
+	const [download] = await Promise.all([
+		p.waitForEvent("download"),
+		tap("ZIPを保存"),
+	]);
+	await p.getByLabel("復元するZIP").setInputFiles(await download.path());
+	await tap("新しい作品として復元");
+	await expect(p.getByRole("status")).toContainText("1作品を新しく追加");
+	await expect(p.locator("article")).toHaveCount(2);
+	expect(requests).toEqual([]);
+	await p.reload();
+	await tap("続きから編集");
+	await expect(p.getByLabel("本文", { exact: true })).toHaveValue(
+		"「夜」\n　星",
+	);
+	await expect(p.locator(".portrait").first()).toBeVisible();
+	await tap("‹ 章一覧");
+	await tap("人物・顔グラ管理");
+	await expect(p.locator(".presets")).toContainText("基本");
+	await expect(p.getByRole("button", { name: "笑顔を編集" })).toBeVisible();
+});

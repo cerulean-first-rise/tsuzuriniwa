@@ -19,7 +19,7 @@ db.version(2)
 				w.presets ??= [];
 			}),
 	);
-const works = db.table<Work, string>("works"),
+export const works = db.table<Work, string>("works"),
 	rows = db.table<Block, string>("blocks");
 export const assets = db.table<
 	{ id: string; workId: string; bytes: ArrayBuffer; mime: string },
@@ -38,7 +38,7 @@ type Change = {
 	chapter: string;
 	index: number;
 };
-const order = (w: Work, all: Block[]) => {
+export const order = (w: Work, all: Block[]) => {
 	const seq = new Map(w.chapters.map((c) => [c.id, c.sortOrder]));
 	return all.sort(
 		(a, b) =>

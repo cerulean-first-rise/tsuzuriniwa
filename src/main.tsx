@@ -1,3 +1,4 @@
+import { BackupPanel } from "./backup-panel";
 import { useEffect, useReducer, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { create, id, ensure, type Work } from "./domain";
@@ -112,6 +113,11 @@ function App() {
 									＋ 作品を作成
 								</button>
 							</form>
+							<BackupPanel
+								items={items}
+								wait={wait}
+								add={(added) => itemsSet([...added, ...items])}
+							/>
 							{items.map((w) => (
 								<article className="card book" key={w.id}>
 									<button
@@ -143,7 +149,7 @@ function App() {
 							<small>
 								検証版 · このブラウザ内に保存します。
 								<br />
-								バックアップ機能は準備中です。原稿の控えをお持ちください。
+								大切な作品は定期的にZIPで保存してください。
 							</small>
 						</fieldset>
 					)}

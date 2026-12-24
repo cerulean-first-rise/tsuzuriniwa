@@ -1,0 +1,177 @@
+import { z } from "zod";
+import { ensure, id, validate, type Block, type Work } from "./domain";
+
+const key = z.string().regex(/^[a-f0-9]{32}$/);
+const text = z.string();
+const index = z.int().nonnegative();
+const category = z.union([key, z.literal("")]);
+const entry = { id: key, workId: key, name: text };
+const position = z.strictObject({ chapter: key, block: key.optional(), index });
+const work = z.strictObject({
+	id: key,
+	title: text,
+	revision: index,
+	updated: index,
+	show: z.boolean(),
+	position: position.optional(),
+	chapters: z.array(z.strictObject({ ...entry, sortOrder: index })),
+	categories: z.array(
+		z.strictObject({ ...entry, type: z.enum(["人物", "表情"]) }),
+	),
+	people: z.array(
+		z.strictObject({
+			...entry,
+			standard: text,
+			aliases: z.array(text),
+			category,
+		}),
+	),
+	images: z.array(
+		z.strictObject({
+			...entry,
+			width: index,
+			height: index,
+			cols: index,
+			rows: index,
+		}),
+	),
+	faces: z.array(
+		z.strictObject({
+			...entry,
+			person: key,
+			image: key,
+			category,
+			rect: z.strictObject({ x: index, y: index, w: index, h: index }),
+		}),
+	),
+	presets: z.array(
+		z.strictObject({
+			...entry,
+			cols: index,
+			rows: index,
+			createdAt: index,
+			updatedAt: index,
+			slots: z.array(
+				z.strictObject({ column: index, row: index, name: text, category }),
+			),
+		}),
+	),
+});
+const block = z.strictObject({
+	id: key,
+	workId: key,
+	chapter: key,
+	sortOrder: index,
+	rawText: text,
+	kind: z.enum(["会話", "地の文", "未設定"]),
+	manual: z.boolean(),
+	dialogue: z.strictObject({ name: text, person: key, face: key }).nullable(),
+});
+const data = z.strictObject({ work, blocks: z.array(block) });
+export type Payload = { work: Work; blocks: Block[] };
+export const version = 1;
+export const manifestSchema = z.strictObject({
+	formatVersion: z.literal(version),
+	exportedAt: z.iso.datetime(),
+	works: z
+		.array(
+			z.strictObject({
+				id: key,
+				path: text,
+				assets: z.array(
+					z.strictObject({
+						id: key,
+						path: text,
+						mime: z.string().regex(/^(image\/[a-zA-Z0-9.+-]+)?$/),
+					}),
+				),
+			}),
+		)
+		.min(1),
+});
+export type Manifest = z.infer<typeof manifestSchema>;
+
+export function checked(value: unknown, keys: Set<string>): Payload {
+	const parsed = data.safeParse(value);
+	ensure(parsed.success, "作品データの項目や型が正しくありません");
+	const { work: w, blocks } = parsed.data;
+	validate(w, blocks);
+	for (const item of [
+		w,
+		...w.chapters,
+		...w.categories,
+		...w.people,
+		...w.images,
+		...w.faces,
+		...w.presets,
+		...blocks,
+	]) {
+		ensure(!keys.has(item.id), "データのIDが重複しています");
+		keys.add(item.id);
+	}
+	const pos = w.position;
+	if (pos) {
+		const chapter = blocks.filter((b) => b.chapter === pos.chapter);
+		ensure(
+			w.chapters.some((c) => c.id === pos.chapter) &&
+				(pos.block ? chapter[pos.index]?.id === pos.block : pos.index === 0),
+			"編集位置が正しくありません",
+		);
+	}
+	ensure(
+		new Set(w.categories.map((c) => JSON.stringify([c.type, c.name.trim()])))
+			.size === w.categories.length,
+		"カテゴリが重複しています",
+	);
+	return { work: w, blocks };
+}
+
+// Only mutate the validated, detached archive copy. References never use live DB keys.
+export function reissue({ work: w, blocks }: Payload) {
+	const keys = new Map<string, string>();
+	const ref = (old: string) => {
+		const result = keys.get(old);
+		ensure(result);
+		return result;
+	};
+	const entries = [
+		...w.chapters,
+		...w.categories,
+		...w.people,
+		...w.images,
+		...w.faces,
+		...w.presets,
+		...blocks,
+	];
+	for (const item of [w, ...entries]) {
+		const next = id();
+		keys.set(item.id, next);
+		item.id = next;
+	}
+	for (const item of entries) item.workId = w.id;
+	for (const person of w.people)
+		if (person.category) person.category = ref(person.category);
+	for (const face of w.faces) {
+		face.person = ref(face.person);
+		face.image = ref(face.image);
+		if (face.category) face.category = ref(face.category);
+	}
+	for (const preset of w.presets)
+		for (const slot of preset.slots)
+			if (slot.category) slot.category = ref(slot.category);
+	for (const b of blocks) {
+		b.chapter = ref(b.chapter);
+		if (b.dialogue) {
+			b.dialogue.person = ref(b.dialogue.person);
+			b.dialogue.face = ref(b.dialogue.face);
+		}
+	}
+	if (w.position) {
+		w.position.chapter = ref(w.position.chapter);
+		if (w.position.block) w.position.block = ref(w.position.block);
+	}
+	w.revision = 0;
+	w.updated = Date.now();
+	validate(w, blocks);
+	return ref;
+}
