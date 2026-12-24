@@ -43,7 +43,8 @@ fieldset {
 }
 main {
 	--page-padding: 16px;
-	max-width: 680px;
+	--page-width: 680px;
+	max-width: var(--page-width);
 	margin: auto;
 	padding: env(safe-area-inset-top) var(--page-padding)
 		calc(64px + env(safe-area-inset-bottom));
@@ -331,13 +332,13 @@ aside {
 	position: relative;
 	margin: 0;
 	max-height: 90dvh;
-	width: min(100%, 680px);
+	width: min(100%, var(--page-width));
+	padding-inline: var(--page-padding);
+	border-inline: none;
+	padding-top: 0;
+	scrollbar-width: none;
 	overflow: auto;
 	padding-bottom: calc(16px + env(safe-area-inset-bottom));
-}
-.sheet .story {
-	max-height: 20dvh;
-	overflow: auto;
 }
 main:has(.reader) {
 	padding-bottom: 0;
@@ -597,7 +598,7 @@ main:has(article[data-kind]) {
 	padding-inline: var(--card-edge);
 }
 main:has(article[data-kind]) > :not(fieldset),
-main > fieldset:has(article[data-kind]) > :not(:has(> article)) {
+main > fieldset:has(article[data-kind]) > :not(.shade, :has(> article)) {
 	margin-inline: var(--controls-inset);
 }
 article.card[data-kind] {
@@ -621,6 +622,12 @@ article[data-kind] > button.link {
 	text-align: left;
 	-webkit-text-size-adjust: 100%;
 	text-size-adjust: 100%;
+}
+.sheet > .reading {
+	padding-inline: var(--reading-inset);
+	scrollbar-width: none;
+	max-height: 20dvh;
+	overflow: auto;
 }
 .reading .text {
 	display: block;

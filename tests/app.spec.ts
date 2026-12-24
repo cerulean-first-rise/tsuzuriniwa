@@ -1688,7 +1688,7 @@ async function readingLayout(p: Page, selector: string) {
 	});
 }
 
-test("AT-UI04 本文の行頭・実効幅・顔グラ・表示名を4画面で比較", async ({
+test("AT-UI04 本文の行頭・実効幅・顔グラ・表示名を顔グラ選択を含む5画面で比較", async ({
 	page: p,
 }) => {
 	test.setTimeout(180000);
@@ -1745,6 +1745,28 @@ test("AT-UI04 本文の行頭・実効幅・顔グラ・表示名を4画面で�
 			return results;
 		};
 		const edit = await measure("article.selected .reading");
+		let preview: typeof edit | undefined;
+		if (c.kind === "会話") {
+			await tap(c.hasFace ? "顔グラ変更" : "＋ 顔グラ未設定");
+			preview = await measure(".sheet > .reading");
+			if (c.hasFace) {
+				await tap("笑顔");
+				await expect(p.locator(".sheet .reading .portrait")).toHaveAttribute(
+					"title",
+					"笑顔",
+				);
+				expect(await measure(".sheet > .reading")).toEqual(preview);
+			}
+			if (i === 5) {
+				await expect(p.locator(".sheet rt")).toHaveText("つきかげ");
+				await expect(p.locator(".sheet .dots")).toHaveText("満月");
+			}
+			await tap("キャンセル");
+			if (c.hasFace)
+				await expect(
+					p.locator("article.selected .reading .portrait"),
+				).toHaveAttribute("title", "通常");
+		}
 		await tap("編集を閉じる");
 		const list = await measure("article .link .reading");
 		await tap("読者画面");
@@ -1753,6 +1775,7 @@ test("AT-UI04 本文の行頭・実効幅・顔グラ・表示名を4画面で�
 		const scroll = await measure(".paper button .reading");
 		expect(list).toEqual(page);
 		expect(scroll).toEqual(page);
+		if (preview) expect(preview).toEqual(page);
 		if (i === 5) {
 			await expect(p.locator(".paper rt")).toHaveText("つきかげ");
 			await expect(p.locator(".paper .dots")).toHaveText("満月");

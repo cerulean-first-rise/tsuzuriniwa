@@ -686,6 +686,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 			)}
 			{picker && (
 				<Picker
+					preview={(block) => <Story s={s} b={block} />}
 					s={s}
 					close={() => pick(false)}
 					save={(next) => update(() => next)}

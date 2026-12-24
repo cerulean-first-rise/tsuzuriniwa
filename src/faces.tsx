@@ -806,6 +806,7 @@ export function Library({ s }: { s: Session }) {
 	);
 }
 export function Picker({
+	preview,
 	s,
 	close,
 	save,
@@ -813,6 +814,7 @@ export function Picker({
 	s: Session;
 	close: () => void;
 	save: (b: Block) => void;
+	preview: (block: Block) => ReactNode;
 }) {
 	const b = s.current,
 		w = s.work;
@@ -835,13 +837,7 @@ export function Picker({
 				onClick={close}
 			/>
 			<section className="sheet" aria-label="顔グラ選択">
-				<div className="story">
-					{f && <Portrait s={s} face={f.id} />}
-					<span className="text">
-						{w.show && <b className="name">{next?.dialogue?.name}</b>}
-						{b.rawText}
-					</span>
-				</div>
+				{preview(next ?? { ...b, dialogue: null })}
 				{!w.faces.some((x) => x.person === person) && (
 					<small>
 						章一覧の「人物・顔グラ管理」で人物と表情を登録してください。
