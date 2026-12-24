@@ -361,6 +361,10 @@ test("AT-C01〜04/B29 コピー、連続貼付、解除、章移動", async ({ p
 		p.locator(".face-settings").getByText("顔グラをコピー"),
 	).toBeVisible();
 	const selected = btn("会話");
+	await expect(cards.first()).toHaveCSS(
+		"background-color",
+		"rgb(237, 249, 240)",
+	);
 	await expect(selected).toHaveAttribute("aria-pressed", "true");
 	const selectedColor = await selected.evaluate(
 		(e) => getComputedStyle(e).backgroundColor,
@@ -1384,7 +1388,7 @@ test("AT-UI01 操作・選択・開閉・無効・危険の視覚的な区別", 
 	await chapter.tap();
 	await paste("「朝」");
 	await p.locator("article .link").tap();
-	await expect(btn("会話")).toHaveCSS("background-color", chosen);
+	await expect(btn("会話")).toHaveCSS("background-color", "rgb(215, 240, 222)");
 	await expect(btn("改行分割")).toHaveCSS("background-color", action);
 	await p.locator("summary").tap();
 	await expect(btn("削除")).toHaveCSS("border-top-color", red);
@@ -1446,8 +1450,7 @@ test("AT-UI02 作品カードの縦配置・長い作品名と編集再開のタ
 }) => {
 	test.setTimeout(90000);
 	const { tap, create, paste } = ui(p);
-	const title =
-		`夏のある日のこと、私たちが駅で見つけたもの${"LongTitle".repeat(8)}`;
+	const title = `夏のある日のこと、私たちが駅で見つけたもの${"LongTitle".repeat(8)}`;
 	await create(title);
 	await p.getByRole("button", { name: /無題の章/ }).click();
 	await paste("春\n夏");
@@ -1500,4 +1503,68 @@ test("AT-UI02 作品カードの縦配置・長い作品名と編集再開のタ
 	await tap("‹ 作品棚");
 	await resume.tap();
 	await expect(p.getByLabel("本文", { exact: true })).toHaveValue("夏");
+});
+
+test("AT-UI03 種別色、編集中の枠、選択チェックと読者画面の分離", async ({
+	page: p,
+}) => {
+	test.setTimeout(90000);
+	const { create, tap, btn, paste } = ui(p);
+	await create();
+	await p.getByRole("button", { name: /無題の章/ }).click();
+	await paste("夜が明けた。\n「おはよう」");
+	await tap("＋ 原稿を貼り付け");
+	await paste("追記");
+	const cards = p.locator("article[data-kind]");
+	const palette = [
+		["地の文", "rgb(255, 255, 255)", "rgb(239, 241, 242)"],
+		["会話", "rgb(237, 249, 240)", "rgb(215, 240, 222)"],
+		["未設定", "rgb(255, 249, 223)", "rgb(255, 239, 179)"],
+	];
+	await expect(cards).toHaveCount(3);
+	for (const [i, [kind, bg, badge]] of palette.entries()) {
+		const c = cards.nth(i);
+		await expect(c).toHaveAttribute("data-kind", kind);
+		await expect(c).toHaveCSS("background-color", bg);
+		await expect(c.locator(".kind-heading small")).toHaveCSS(
+			"background-color",
+			badge,
+		);
+		await expect(c.getByText("顔グラ未設定", { exact: true })).toHaveCount(
+			kind === "会話" ? 1 : 0,
+		);
+	}
+	const c = cards.first();
+	await c.locator(".link").tap();
+	for (const [kind, bg, badge] of palette) {
+		await tap(kind);
+		await expect(c).toHaveCSS("background-color", bg);
+		await expect(c).toHaveCSS("border-top-color", "rgb(25, 101, 154)");
+		await expect(c).toHaveCSS("box-shadow", /inset/);
+		await expect(c.locator(".kind-heading small")).toHaveCSS(
+			"background-color",
+			badge,
+		);
+		await expect(btn(kind)).toHaveAttribute("aria-pressed", "true");
+		await expect(btn(kind)).toHaveCSS("background-color", badge);
+		await expect(btn(kind)).toHaveCSS("box-shadow", /inset/);
+		expect(
+			await c
+				.locator(".kind-options button")
+				.evaluateAll((nodes) =>
+					nodes.map(
+						(el) => getComputedStyle(el, "::before").content !== "none",
+					),
+				),
+		).toEqual(["未設定", "地の文", "会話"].map((x) => x === kind));
+		await expect(p.getByLabel("本文", { exact: true })).toHaveValue(
+			"夜が明けた。",
+		);
+	}
+	await tap("編集を閉じる");
+	await expect(c).toHaveCSS("background-color", palette[2][1]);
+	await cards.nth(1).locator(".link").tap();
+	await tap("読者画面");
+	await expect(p.locator(".paper")).toHaveText("「おはよう」");
+	await expect(p.locator("[data-kind],.kind-heading")).toHaveCount(0);
 });

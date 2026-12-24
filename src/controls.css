@@ -40,12 +40,82 @@ button:is([aria-pressed], .link, .choice) {
 	border-color: #c1cbd1;
 	color: #253d49;
 }
-button:is([aria-pressed="true"], .active),
-article.selected {
+button:is([aria-pressed="true"], .active) {
 	background: var(--chosen);
 	color: #103d60;
 	border-color: var(--selection);
 	box-shadow: inset 0 0 0 2px var(--selection);
+}
+/* Authoring only. Keep the kind visible while editing. */
+[data-kind="地の文"] {
+ --kind-bg: #fff;
+ --kind-border: #b9bec2;
+ --kind-label: #eff1f2;
+ --kind-ink: #41484d;
+}
+[data-kind="会話"] {
+ --kind-bg: #edf9f0;
+ --kind-border: #93c8a4;
+ --kind-label: #d7f0de;
+ --kind-ink: #215c39;
+}
+[data-kind="未設定"] {
+ --kind-bg: #fff9df;
+ --kind-border: #dbc16b;
+ --kind-label: #ffefb3;
+ --kind-ink: #755308;
+}
+article.card[data-kind] {
+ background: var(--kind-bg);
+ border-color: var(--kind-border);
+}
+article.card[data-kind].selected {
+ border-color: var(--selection);
+ box-shadow: inset 0 0 0 2px var(--selection);
+}
+.kind-heading {
+ display:flex;
+ align-items:center;
+ flex-wrap:wrap;
+ gap:8px;
+ margin-bottom:8px;
+ color:#526259;
+ font-size:13px;
+}
+.kind-heading small {
+ background:var(--kind-label);
+ color:var(--kind-ink);
+ border:1px solid var(--kind-border);
+ border-radius:6px;
+ padding:1px 8px;
+ font-weight:600;
+}
+article[data-kind] > button.link:enabled {
+ background:transparent;
+ color:inherit;
+ border-color:transparent;
+ margin-inline:0;
+}
+.kind-options button[data-kind]:enabled {
+ background:var(--kind-bg);
+ color:var(--kind-ink);
+ border-color:var(--kind-border);
+ padding-inline:5px;
+}
+.kind-options button[aria-pressed="true"]:enabled {
+ background:var(--kind-label);
+ border-color:currentColor;
+ box-shadow:inset 0 0 0 2px currentColor;
+}
+.kind-options button[aria-pressed="true"]::before {
+ content:"";
+ display:inline-block;
+ width:5px;
+ height:10px;
+ margin-right:7px;
+ border: solid currentColor;
+ border-width:0 2px 2px 0;
+ transform:rotate(45deg);
 }
 .strip button[aria-pressed] {
 	position: relative;

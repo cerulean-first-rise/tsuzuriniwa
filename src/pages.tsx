@@ -389,10 +389,19 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 				}
 				return (
 					<div key={b.id}>
-						<article id={b.id} className={`card ${active ? "selected" : ""}`}>
-							<small className={b.kind === "未設定" ? "unknown" : ""}>
-								{i + 1}　{b.kind}
-							</small>
+						<article
+							data-kind={b.kind}
+							id={b.id}
+							className={`card ${active ? "selected" : ""}`}
+						>
+							<div className="kind-heading">
+								<small>
+									{i + 1}　{b.kind}
+								</small>
+								{!active && b.kind === "会話" && !d && (
+									<span>顔グラ未設定</span>
+								)}
+							</div>
 							{!active ? (
 								<button
 									type="button"
@@ -418,11 +427,12 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 							) : (
 								<fieldset disabled={modal}>
 									<small>ブロック種別</small>
-									<div className="row">
+									<div className="row kind-options">
 										{(["未設定", "地の文", "会話"] as Kind[]).map((kind) => (
 											<button
 												type="button"
 												key={kind}
+												data-kind={kind}
 												aria-pressed={b.kind === kind}
 												onClick={() =>
 													update((x) => ({
