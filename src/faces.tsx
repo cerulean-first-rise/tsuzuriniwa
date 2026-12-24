@@ -11,6 +11,7 @@ import {
 	type Rect,
 	type Work,
 	type Entry,
+	type Face,
 	type PresetSlot,
 	registeredSlots,
 	registerLayout,
@@ -141,6 +142,185 @@ function Filter({
 function categories(w: Work, type: string) {
 	return w.categories.filter((c) => c.type === type);
 }
+function CategoryManager({ s, group }: { s: Session; group: "人物" | "表情" }) {
+	const [value, setValue] = useState("");
+	const w = s.work;
+	const name = value.trim();
+	return (
+		<details className="category-manager">
+			<summary>{group}カテゴリを作成</summary>
+			<div className="row">
+				<input
+					placeholder={`${group}カテゴリ名`}
+					aria-label={`${group}カテゴリ名`}
+					value={value}
+					onChange={(e) => setValue(e.target.value)}
+				/>
+				<button
+					type="button"
+					disabled={!name}
+					onClick={() =>
+						s.run(async () => {
+							ensure(
+								!categories(w, group).some((x) => x.name === name),
+								"未登録のカテゴリ名を入力してください",
+							);
+							await s.write({
+								...w,
+								categories: [
+									...w.categories,
+									{ workId: w.id, id: id(), name, type: group },
+								],
+							});
+							setValue("");
+						})
+					}
+				>
+					カテゴリ追加
+				</button>
+			</div>
+		</details>
+	);
+}
+
+function FaceEditor({
+	s,
+	face,
+	close,
+}: {
+	s: Session;
+	face: Face;
+	close: () => void;
+}) {
+	const [name, setName] = useState(face.name),
+		[category, setCategory] = useState(face.category);
+	const panel = useRef<HTMLElement>(null);
+	useEffect(() => {
+		panel.current?.scrollIntoView({ block: "center" });
+	}, []);
+	const w = s.work;
+	const trimmed = name.trim();
+	const error = !trimmed
+		? "表情名を入力してください"
+		: w.faces.some(
+					(x) =>
+						x.person === face.person &&
+						x.id !== face.id &&
+						x.name.trim() === trimmed,
+				)
+			? "同じ人物に同名の表情があります"
+			: "";
+	function save() {
+		return s.run(async () => {
+			ensure(!error, error);
+			await s.write({
+				...w,
+				faces: w.faces.map((x) =>
+					x.id === face.id ? { ...x, name: trimmed, category } : x,
+				),
+			});
+			close();
+		});
+	}
+	return (
+		<section
+			ref={panel}
+			className="face-settings"
+			aria-label="登録済み表情の編集"
+		>
+			<div className="story">
+				<Portrait s={s} face={face.id} />
+				<h3>表情を編集</h3>
+			</div>
+			<label>
+				表情名
+				<input
+					aria-label="登録済みの表情名"
+					value={name}
+					onChange={(e) => {
+						s.clearError();
+						setName(e.target.value);
+					}}
+				/>
+			</label>
+			<label>
+				表情カテゴリ
+				<select
+					aria-label="登録済みの表情カテゴリ"
+					value={category}
+					onChange={(e) => {
+						s.clearError();
+						setCategory(e.target.value);
+					}}
+				>
+					<option value="">未分類</option>
+					<Options items={categories(w, "表情")} />
+				</select>
+			</label>
+			{error && (
+				<small role="alert" className="danger">
+					{error}
+				</small>
+			)}
+			<div className="row">
+				<button
+					type="button"
+					onClick={() => {
+						s.clearError();
+						close();
+					}}
+				>
+					キャンセル
+				</button>
+				<button
+					type="button"
+					className="primary"
+					disabled={!!error}
+					onClick={save}
+				>
+					保存
+				</button>
+			</div>
+		</section>
+	);
+}
+
+function FaceList({ s, person }: { s: Session; person: string }) {
+	const w = s.work;
+	const [editing, setEditing] = useState("");
+	const faces = w.faces.filter((x) => x.person === person);
+	const face = faces.find((x) => x.id === editing);
+	return (
+		<>
+			<Filter label="表情" items={faces} cats={categories(w, "表情")}>
+				{(f) => (
+					<button
+						type="button"
+						key={f.id}
+						aria-label={`${f.name}を編集`}
+						aria-pressed={editing === f.id}
+						onClick={() => {
+							s.clearError();
+							setEditing(f.id);
+						}}
+					>
+						<Portrait s={s} face={f.id} />
+						{f.name}
+					</button>
+				)}
+			</Filter>
+			{face && (
+				<FaceEditor
+					key={face.id}
+					s={s}
+					face={face}
+					close={() => setEditing("")}
+				/>
+			)}
+		</>
+	);
+}
+
 export function Library({ s }: { s: Session }) {
 	const w = s.work;
 	const [key, select] = useState(""),
@@ -148,8 +328,7 @@ export function Library({ s }: { s: Session }) {
 		[standard, change] = useState<string>(),
 		[aliases, rename] = useState(""),
 		[cat, tag] = useState("");
-	const [group, setGroup] = useState<"人物" | "表情">("人物"),
-		[category, add] = useState("");
+
 	const [person, choose] = useState(w.people[0]?.id ?? ""),
 		[image, show] = useState(w.images[0]?.id ?? "");
 	const [drafts, setDrafts] = useState<
@@ -198,12 +377,7 @@ export function Library({ s }: { s: Session }) {
 				registered: base,
 			},
 		}));
-		if (s.error) {
-			s.error = "";
-			s.retry = undefined;
-			s.status = s.idleStatus;
-			s.render();
-		}
+		s.clearError();
 	}
 	function changeCell(patch: Partial<Pick<PresetSlot, "name" | "category">>) {
 		if (!a) return;
@@ -250,55 +424,11 @@ export function Library({ s }: { s: Session }) {
 	return (
 		<>
 			<h1>人物・顔グラ管理</h1>
-			<details className="card">
-				<summary>カテゴリを作成</summary>
-				<select
-					aria-label="分類対象"
-					value={group}
-					onChange={(e) =>
-						setGroup(e.target.value === "人物" ? "人物" : "表情")
-					}
-				>
-					<option>人物</option>
-					<option>表情</option>
-				</select>
-				<input
-					placeholder="カテゴリ名"
-					value={category}
-					onChange={(e) => add(e.target.value)}
-				/>
-				<button
-					type="button"
-					onClick={() =>
-						s.run(async () => {
-							ensure(
-								category.trim() &&
-									!categories(w, group).some((c) => c.name === category.trim()),
-								"未登録のカテゴリ名を入力してください",
-							);
-							await s.write({
-								...w,
-								categories: [
-									...w.categories,
-									{ ...entry(category), type: group },
-								],
-							});
-							add("");
-						})
-					}
-				>
-					カテゴリ追加
-				</button>
-			</details>
+
 			<section className="card">
 				<h2>人物</h2>
-				<label>
-					人物カテゴリ
-					<select value={cat} onChange={(e) => tag(e.target.value)}>
-						<option value="">未分類</option>
-						<Options items={categories(w, "人物")} />
-					</select>
-				</label>
+				<CategoryManager s={s} group="人物" />
+
 				<Filter label="人物" items={w.people} cats={categories(w, "人物")}>
 					{(x) => (
 						<button
@@ -320,6 +450,17 @@ export function Library({ s }: { s: Session }) {
 						</button>
 					)}
 				</Filter>
+				<label>
+					人物カテゴリ
+					<select
+						aria-label="人物カテゴリ"
+						value={cat}
+						onChange={(e) => tag(e.target.value)}
+					>
+						<option value="">未分類</option>
+						<Options items={categories(w, "人物")} />
+					</select>
+				</label>
 				<label>
 					内部管理名
 					<input value={name} onChange={(e) => type(e.target.value)} />
@@ -379,7 +520,17 @@ export function Library({ s }: { s: Session }) {
 				)}
 			</section>
 			<section className="card">
-				<h2>元画像</h2>
+				<h2>表情（顔グラ）</h2>
+				<CategoryManager s={s} group="表情" />
+
+				<label>
+					人物を選択
+					<select value={person} onChange={(e) => choose(e.target.value)}>
+						<Options items={w.people} />
+					</select>
+				</label>
+				<FaceList key={person} person={person} s={s} />
+				<h3>元画像</h3>
 				<input
 					type="file"
 					aria-label="画像ファイル"
@@ -460,28 +611,7 @@ export function Library({ s }: { s: Session }) {
 				>
 					画像を登録
 				</button>
-			</section>
-			<section className="card">
-				<h2>表情</h2>
-
-				<label>
-					人物を選択
-					<select value={person} onChange={(e) => choose(e.target.value)}>
-						<Options items={w.people} />
-					</select>
-				</label>
-				<Filter
-					label="表情"
-					items={w.faces.filter((f) => f.person === person)}
-					cats={categories(w, "表情")}
-				>
-					{(f) => (
-						<span key={f.id}>
-							<Portrait s={s} face={f.id} />
-							{f.name}
-						</span>
-					)}
-				</Filter>
+				<h3>画像のマス設定</h3>
 				{a ? (
 					<>
 						<select

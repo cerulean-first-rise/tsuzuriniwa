@@ -249,6 +249,13 @@ export class Session {
 				});
 		}, 500);
 	}
+	clearError() {
+		if (!this.error) return;
+		this.error = "";
+		this.retry = undefined;
+		this.status = this.idleStatus;
+		this.render();
+	}
 	fail(e: unknown) {
 		this.error = e instanceof Error ? e.message : "保存できませんでした";
 		this.status = "保存失敗";

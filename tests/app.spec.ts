@@ -54,12 +54,14 @@ function ui(p: Page) {
 	}
 	async function people() {
 		await tap("人物・顔グラ管理");
-		await p.locator("summary").click();
-		await p.getByPlaceholder("カテゴリ名").fill("主人公");
+		await p.getByText("人物カテゴリを作成", { exact: true }).click();
+		await p.getByPlaceholder("人物カテゴリ名").fill("主人公");
 		await tap("カテゴリ追加");
 		await fill("内部管理名", "美咲");
 		await fill("別名（1行に1つ）", "？？？\n謎の少女");
-		await p.getByLabel("人物カテゴリ").selectOption({ label: "主人公" });
+		await p
+			.getByLabel("人物カテゴリ", { exact: true })
+			.selectOption({ label: "主人公" });
 		await tap("人物を登録");
 		await image();
 		for (const [n, name] of ["通常", "笑顔"].entries()) {
@@ -434,14 +436,15 @@ test("AT-F/A/N/S 画像とカテゴリ、検索、解除、名前の独立", asy
 	await tap("閉じる");
 	await image();
 	await expect(p.getByText("人物がありません")).toBeVisible();
-	await p.locator("summary").click();
-	await p.getByLabel("分類対象").selectOption("表情");
-	await p.getByPlaceholder("カテゴリ名").fill("感情");
+	await p.getByText("表情カテゴリを作成", { exact: true }).click();
+	await p.getByPlaceholder("表情カテゴリ名").fill("感情");
 	await tap("カテゴリ追加");
 	await fill("内部管理名", "美咲");
 	await fill("別名（1行に1つ）", "謎の少女");
 	await tap("人物を登録");
-	await p.getByLabel("表情カテゴリ").selectOption({ label: "感情" });
+	await p
+		.getByLabel("表情カテゴリ", { exact: true })
+		.selectOption({ label: "感情" });
 	await p.getByPlaceholder("表情名").fill(" 通常 ");
 	await fault(p, true);
 	await tap("表情を登録");
@@ -1030,9 +1033,8 @@ test("AT-FP01〜04 画像2枚で16表情、再利用、配置変更、衝突と�
 	const { create, tap, fill, image, btn } = ui(p);
 	await create();
 	await tap("人物・顔グラ管理");
-	await p.locator("summary").click();
-	await p.getByLabel("分類対象").selectOption("表情");
-	await p.getByPlaceholder("カテゴリ名").fill("感情");
+	await p.getByText("表情カテゴリを作成", { exact: true }).click();
+	await p.getByPlaceholder("表情カテゴリ名").fill("感情");
 	await tap("カテゴリ追加");
 	await fill("内部管理名", "葵");
 	await tap("人物を登録");
@@ -1047,7 +1049,9 @@ test("AT-FP01〜04 画像2枚で16表情、再利用、配置変更、衝突と�
 	for (const suffix of ["朝", "夜"]) {
 		await image();
 		await fill("プリセット名", suffix);
-		await p.getByLabel("表情カテゴリ").selectOption({ label: "感情" });
+		await p
+			.getByLabel("表情カテゴリ", { exact: true })
+			.selectOption({ label: "感情" });
 		for (const [i, n] of names.entries()) await setCell(i, suffix + n);
 		await tap("プリセットを保存");
 		await expect(btn(`「${suffix}」を更新`)).toBeVisible();
@@ -1110,9 +1114,8 @@ test("AT-FP07 画像で入力・個別登録した配置を再入力せず保存
 	const { create, tap, fill, image, btn } = ui(p);
 	await create();
 	await tap("人物・顔グラ管理");
-	await p.locator("summary").click();
-	await p.getByLabel("分類対象").selectOption("表情");
-	await p.getByPlaceholder("カテゴリ名").fill("日常");
+	await p.getByText("表情カテゴリを作成", { exact: true }).click();
+	await p.getByPlaceholder("表情カテゴリ名").fill("日常");
 	await tap("カテゴリ追加");
 	await fill("内部管理名", "葵");
 	await tap("人物を登録");
@@ -1219,4 +1222,109 @@ test("AT-FP08 真顔とニヤリの件数を画像と同期し、更新は明示
 	await tap("プリセットを読み込む");
 	await expect(p.locator(".cell-label")).toHaveText(["真顔", "笑顔"]);
 	await expect(panel.locator("textarea,input[type=number]")).toHaveCount(0);
+});
+
+test("AT-F16/F17 表情編集とカテゴリの分離、参照と配置を維持", async ({
+	page: p,
+}) => {
+	test.setTimeout(120000);
+	const { tap, fill, btn, create, people, paste, face } = ui(p);
+	await create();
+	await people();
+	await p.locator(".chapter-card .link").click();
+	await paste("「一」");
+	await p.locator("article .link").click();
+	await face("通常");
+	await tap("‹ 章一覧");
+	await tap("人物・顔グラ管理");
+	const cards = p.locator("main section.card");
+	await expect(cards.locator("h2")).toHaveText(["人物", "表情（顔グラ）"]);
+	await expect(cards.first().locator("summary")).toHaveText(
+		"人物カテゴリを作成",
+	);
+	await expect(cards.last().locator("summary")).toHaveText(
+		"表情カテゴリを作成",
+	);
+	await p.getByLabel("人物絞り込み").selectOption({ label: "主人公" });
+	await expect(btn("美咲")).toBeVisible();
+	await expect(p.getByLabel("表情絞り込み").locator("option")).toHaveCount(2);
+	await cards.last().locator("summary").click();
+	await p.getByPlaceholder("表情カテゴリ名").fill("主人公");
+	await tap("カテゴリ追加");
+	await fill("プリセット名", "共通");
+	await tap("プリセットを保存");
+	await expect(btn("「共通」を更新")).toBeVisible();
+	async function read() {
+		return p.evaluate(async () => {
+			const r = indexedDB.open("tsuzuriniwa");
+			const db = await new Promise<IDBDatabase>((resolve, reject) => {
+				r.onsuccess = () => resolve(r.result);
+				r.onerror = () => reject(r.error);
+			});
+			try {
+				const tx = db.transaction(["works", "blocks"]);
+				function readAll<T>(table: string) {
+					const req = tx.objectStore(table).getAll();
+					return new Promise<T[]>((resolve, reject) => {
+						req.onsuccess = () => resolve(req.result);
+						req.onerror = () => reject(req.error);
+					});
+				}
+				const [[work], blocks] = await Promise.all([
+					readAll<import("../src/domain").Work>("works"),
+					readAll<import("../src/domain").Block>("blocks"),
+				]);
+				return {
+					faces: work.faces,
+					presets: work.presets,
+					categories: work.categories,
+					blocks,
+				};
+			} finally {
+				db.close();
+			}
+		});
+	}
+	const before = await read();
+	expect(before.blocks[0].dialogue?.face).toBe(before.faces[0].id);
+	expect(before.categories).toHaveLength(2);
+	const panel = p.getByRole("region", { name: "登録済み表情の編集" }),
+		name = panel.getByRole("textbox"),
+		cat = panel.getByRole("combobox");
+	await btn("通常を編集").locator("canvas").tap();
+	await expect(name).toHaveValue("通常");
+	await name.fill("一時");
+	await cat.selectOption({ label: "主人公" });
+	await tap("キャンセル");
+	expect(await read()).toEqual(before);
+	await tap("通常を編集");
+	await expect(cat).toHaveValue("");
+	await name.fill("  ");
+	await expect(btn("保存")).toBeDisabled();
+	await name.fill(" 笑顔 ");
+	await expect(panel.getByRole("alert")).toContainText("同名");
+	await expect(btn("保存")).toBeDisabled();
+	await name.fill(" 真顔 ");
+	await cat.selectOption({ label: "主人公" });
+	await fault(p, true);
+	await tap("保存");
+	await expect(p.getByRole("alert")).toBeVisible();
+	await expect(name).toHaveValue(" 真顔 ");
+	expect(await read()).toEqual(before);
+	await fault(p, false);
+	await tap("再試行");
+	await expect(panel).toHaveCount(0);
+	await p.getByLabel("表情絞り込み").selectOption({ label: "主人公" });
+	await expect(btn("真顔を編集")).toBeVisible();
+	await expect(btn("笑顔を編集")).toHaveCount(0);
+	const category = before.categories.find((c) => c.type === "表情")?.id;
+	expect(await read()).toEqual({
+		...before,
+		faces: [{ ...before.faces[0], name: "真顔", category }, before.faces[1]],
+	});
+	await p.reload();
+	await tap("続きから編集");
+	await tap("顔グラ変更");
+	await expect(btn("真顔")).toHaveAttribute("aria-pressed", "true");
+	await expect(btn("笑顔")).toBeVisible();
 });

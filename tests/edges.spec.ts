@@ -84,14 +84,16 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 	await fill("章タイトル", "後章");
 	await tap("章を作成");
 	await tap("人物・顔グラ管理");
-	await p.locator("summary").click();
-	await p.getByPlaceholder("カテゴリ名").fill("主人公");
+	await p.getByText("人物カテゴリを作成", { exact: true }).click();
+	await p.getByPlaceholder("人物カテゴリ名").fill("主人公");
 	await tap("カテゴリ追加");
 	await fill("内部管理名", "美咲");
 	await expect(p.getByLabel("標準表示名")).toHaveValue("美咲");
 	await fill("標準表示名", "謎の少女");
 	await fill("別名（1行に1つ）", "少女");
-	await p.getByLabel("人物カテゴリ").selectOption({ label: "主人公" });
+	await p
+		.getByLabel("人物カテゴリ", { exact: true })
+		.selectOption({ label: "主人公" });
 	await tap("人物を登録");
 	await fill("内部管理名", "拓也");
 	await fill("別名（1行に1つ）", "旅人");

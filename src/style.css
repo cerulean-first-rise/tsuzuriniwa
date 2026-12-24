@@ -499,3 +499,16 @@ button:not(:disabled):active {
 	color: white;
 	pointer-events: none;
 }
+.category-manager {
+	margin: 8px 0 12px;
+}
+.category-manager .row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	margin-top: 6px;
+}
+.category-manager summary {
+	background: #fff3ea;
+	border: 1px solid var(--rust);
+	color: #913719;
+}
