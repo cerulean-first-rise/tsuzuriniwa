@@ -872,7 +872,7 @@ test("AT-S14/S17/W11 二作品の本文・画像・設定、閲覧時の更新�
 	for (const [i, title] of ["A", "B"].entries()) {
 		await p
 			.locator("article")
-			.filter({ hasText: title })
+			.filter({ has: p.getByRole("button", { name: title, exact: true }) })
 			.getByText("続きから編集")
 			.click();
 		await expect(p.getByLabel("本文")).toHaveValue(`${title}本文`);
@@ -1439,4 +1439,65 @@ test("AT-BK01 画像と原稿をZIPに保存して同名で復元", async ({ pag
 	await tap("人物・顔グラ管理");
 	await expect(p.locator(".presets")).toContainText("基本");
 	await expect(p.getByRole("button", { name: "笑顔を編集" })).toBeVisible();
+});
+
+test("AT-UI02 作品カードの縦配置・長い作品名と編集再開のタップ範囲", async ({
+	page: p,
+}) => {
+	test.setTimeout(90000);
+	const { tap, create, paste } = ui(p);
+	const title =
+		`夏のある日のこと、私たちが駅で見つけたもの${"LongTitle".repeat(8)}`;
+	await create(title);
+	await p.getByRole("button", { name: /無題の章/ }).click();
+	await paste("春\n夏");
+	await p.locator("article .link").last().click();
+	await tap("‹ 章一覧");
+	await tap("‹ 作品棚");
+	const card = p.locator(".book"),
+		link = card.getByRole("button", { name: title, exact: true }),
+		resume = card.getByRole("button", { name: "続きから編集" });
+	await expect(card.locator(".capacity")).toBeVisible();
+	await expect(link).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+	await expect(link).toHaveCSS("border-top-width", "0px");
+	await expect(card.locator(".capacity")).toHaveCSS(
+		"background-color",
+		"rgba(0, 0, 0, 0)",
+	);
+	await expect(resume).toHaveCSS("background-color", "rgb(21, 83, 78)");
+	for (const width of [320, 375, 390]) {
+		await p.setViewportSize({ width, height: 812 });
+		await expect(card.locator(".book-arrow")).toBeVisible();
+		const layout = await card.evaluate((el) => {
+			const box = (sel: string) =>
+				el.querySelector(sel)?.getBoundingClientRect();
+			const name = box(".link"),
+				meta = box(".book-meta"),
+				meter = box(".capacity"),
+				button = box(".primary"),
+				arrow = box(".book-arrow"),
+				text = box("b");
+			if (!name || !meta || !meter || !button || !arrow || !text) return false;
+			return (
+				document.documentElement.scrollWidth <= innerWidth &&
+				el.scrollWidth <= el.clientWidth &&
+				text.height > 44 &&
+				text.right <= arrow.left &&
+				arrow.right <= name.right &&
+				name.bottom <= meta.top &&
+				meta.bottom <= meter.top &&
+				meter.bottom <= button.top &&
+				button.width === meter.width &&
+				name.width === button.width
+			);
+		});
+		expect(layout).toBe(true);
+	}
+	await card.locator(".book-meta").tap();
+	await card.locator(".capacity").tap();
+	await link.tap();
+	await expect(p.getByText("章一覧", { exact: true })).toBeVisible();
+	await tap("‹ 作品棚");
+	await resume.tap();
+	await expect(p.getByLabel("本文", { exact: true })).toHaveValue("夏");
 });

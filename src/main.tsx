@@ -129,18 +129,29 @@ function App() {
 										onClick={() => request(() => enter(w.id))}
 									>
 										<b>{w.title}</b>
-										<small>
-											全{w.chapters.length}章　
-											{new Date(w.updated).toLocaleString("ja-JP")} 更新
-										</small>
+										<span aria-hidden="true" className="book-arrow" />
 									</button>
+									<small className="book-meta">
+										<span>全{w.chapters.length}章</span>
+										<time dateTime={new Date(w.updated).toISOString()}>
+											最終更新{" "}
+											{new Date(w.updated).toLocaleString("ja-JP", {
+												year: "numeric",
+												month: "numeric",
+												day: "numeric",
+												hour: "2-digit",
+												minute: "2-digit",
+											})}
+										</time>
+									</small>
+									<Meter items={items} cache={cache} work={w} />
 									<button
 										type="button"
+										className="primary wide"
 										onClick={() => request(() => enter(w.id, true))}
 									>
 										続きから編集
 									</button>
-									<Meter items={items} cache={cache} work={w} />
 								</article>
 							))}
 							{!items.length && (

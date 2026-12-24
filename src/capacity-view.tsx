@@ -65,7 +65,7 @@ export function Meter({
 				value={Math.min(limits.zip, zip)}
 				aria-label={`${label}の使用率`}
 			/>
-			<div>
+			<div className="capacity-ratio">
 				64 MiB の{" "}
 				{zip < limits.zip / 1000 ? "0.1%未満" : percent(zip, limits.zip)}
 			</div>
