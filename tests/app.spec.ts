@@ -1590,3 +1590,157 @@ test("AT-UI03 種別色、編集中の枠、選択チェックと読者画面の
 	await expect(p.locator(".paper")).toHaveText("「おはよう」");
 	await expect(p.locator("[data-kind],.kind-heading")).toHaveCount(0);
 });
+
+// Range measures actual rendered lines, including ruby bases but excluding readings.
+// A detached copy of the input value is hard-wrapped by the browser for a local
+// FormData snapshot only. Never submit the form or change the real control.
+async function readingLayout(p: Page, selector: string) {
+	const target = p.locator(selector);
+	await expect(target).toBeVisible();
+	return target.evaluate((root) => {
+		const body = root.querySelector<HTMLElement>(".text");
+		if (!body) throw Error("本文なし");
+		const style = getComputedStyle(body);
+		const container = getComputedStyle(root);
+		const rect = body.getBoundingClientRect();
+		const portrait = root.querySelector(".portrait")?.getBoundingClientRect();
+		const name = root.querySelector(".name");
+		const lines: string[] = [];
+		if (body instanceof HTMLTextAreaElement) {
+			const form = document.createElement("form");
+			const copy = body.cloneNode() as HTMLTextAreaElement;
+			copy.name = "sample";
+			copy.value = body.value;
+			copy.wrap = "hard";
+			form.append(copy);
+			body.after(form);
+			try {
+				if (copy.clientWidth !== body.clientWidth)
+					throw Error("入力欄の計測幅が不一致");
+				lines.push(...String(new FormData(form).get("sample")).split(/\r?\n/));
+			} finally {
+				form.remove();
+			}
+		} else {
+			const nodes = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+			const range = new Range();
+			let y: number | undefined;
+			lines.push("");
+			for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+				if (node.parentElement?.closest("rt")) continue;
+				const text = node.textContent ?? "";
+				for (let i = 0; i < text.length; i++) {
+					if (text[i] === "\n") {
+						lines.push("");
+						y = undefined;
+						continue;
+					}
+					range.setStart(node, i);
+					range.setEnd(node, i + 1);
+					const top = range.getBoundingClientRect().top;
+					if (y !== undefined && top - y > parseFloat(style.lineHeight) / 2)
+						lines.push("");
+					y = top;
+					lines[lines.length - 1] += text[i];
+				}
+			}
+		}
+		return {
+			lines,
+			left: rect.left,
+			width: rect.width,
+			verticalSpace: [container.paddingTop, container.paddingBottom],
+			right:
+				(root.closest("main")?.getBoundingClientRect().right ?? 0) - rect.right,
+			portrait: portrait?.width,
+			gap: portrait && rect.left - portrait.right,
+			name: name?.textContent,
+			nameLeft: name?.getBoundingClientRect().left,
+			offset: rect.top - root.getBoundingClientRect().top,
+			font: style.fontFamily,
+			size: style.fontSize,
+			leading: style.lineHeight,
+			spacing: style.letterSpacing,
+			lineBreak: style.lineBreak,
+			wrap: style.overflowWrap,
+			whiteSpace: style.whiteSpace,
+		};
+	});
+}
+
+test("AT-UI04 本文の行頭・実効幅・顔グラ・表示名を4画面で比較", async ({
+	page: p,
+}) => {
+	test.setTimeout(180000);
+	const { create, people, tap, fill, face } = ui(p);
+	await create();
+	await people();
+	const chapter = p.getByRole("button", { name: /無題の章/ });
+	await chapter.click();
+	const text =
+		"明日の空は、きっと晴れるだろう。（彼女はそう言った。）\n\n　" +
+		"ABC123456789".repeat(6);
+	const cases = [
+		{ kind: "地の文", raw: text, hasFace: false, show: true },
+		{ kind: "会話", raw: `「${text}」`, hasFace: false, show: true },
+		{ kind: "会話", raw: `「${text}」`, hasFace: true, show: true },
+		{ kind: "会話", raw: `「${text}」`, hasFace: true, show: false },
+		{
+			kind: "会話",
+			raw: `「｜月影《つきかげ》と《《満月》》を見ながら、${text}」`,
+			hasFace: true,
+			show: false,
+		},
+	];
+	await tap("空ブロック追加");
+	for (const [i, c] of cases.entries()) {
+		if (i === 3) {
+			await tap("‹ 章一覧");
+			await p.getByRole("checkbox").click();
+			await chapter.click();
+			await p.locator("article .link").click();
+		}
+		if (i < 2) await tap(c.kind);
+		if (i === 2) await face("通常");
+		await fill("本文", c.raw);
+		await expect(p.getByRole("status")).toHaveText("保存済み");
+		const widths = [320, 375, 430];
+		const measure = async (selector: string) => {
+			const results = [];
+			for (const width of widths) {
+				await p.setViewportSize({ width, height: 812 });
+				const result = await readingLayout(p, selector);
+				expect(result.verticalSpace).toEqual(["16px", "16px"]);
+				expect(result.right).toBe(20);
+				expect(result.size).toBe("19px");
+				expect(result.leading).toBe("38px");
+				expect(result.left).toBe(c.hasFace ? 100 : 20);
+				expect(result.portrait).toBe(c.hasFace ? 68 : undefined);
+				expect(result.gap).toBe(c.hasFace ? 12 : undefined);
+				expect(result.name).toBe(c.hasFace && c.show ? "美咲" : undefined);
+				expect(result.lines.length).toBeGreaterThan(2);
+				results.push(result);
+			}
+			return results;
+		};
+		const edit = await measure("article.selected .reading");
+		await tap("編集を閉じる");
+		const list = await measure("article .link .reading");
+		await tap("読者画面");
+		const page = await measure(".paper > .reading");
+		await tap("スクロール表示");
+		const scroll = await measure(".paper button .reading");
+		expect(list).toEqual(page);
+		expect(scroll).toEqual(page);
+		if (i === 4) {
+			await expect(p.locator(".paper rt")).toHaveText("つきかげ");
+			await expect(p.locator(".paper .dots")).toHaveText("満月");
+			expect(edit.map((x) => ({ ...x, lines: [] }))).toEqual(
+				page.map((x) => ({ ...x, lines: [] })),
+			);
+		} else expect(edit).toEqual(page);
+		await tap("‹ 編集に戻る");
+		await p.locator("article .link").click();
+		await expect(p.getByLabel("本文", { exact: true })).toHaveValue(c.raw);
+	}
+});

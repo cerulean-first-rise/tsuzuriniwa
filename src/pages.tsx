@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
 	type Block,
 	assign,
@@ -47,14 +47,22 @@ function Text({ raw }: { raw: string }) {
 		</span>
 	);
 }
-function Story({ s, b }: { s: Session; b: Block }) {
+function Story({
+	s,
+	b,
+	children,
+}: {
+	s: Session;
+	b: Block;
+	children?: ReactNode;
+}) {
 	const d = b.dialogue;
 	return (
-		<span className="story">
+		<span className="story reading">
 			{d && <Portrait s={s} face={d.face} />}
 			<span>
 				{d?.name && s.work.show && <b className="name">{d.name}</b>}
-				<Text raw={b.rawText} />
+				{children ?? <Text raw={b.rawText} />}
 			</span>
 		</span>
 	);
@@ -456,7 +464,6 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 												aria-label={d ? "顔グラ変更" : "＋ 顔グラ未設定"}
 												onClick={() => s.run(() => pick(true))}
 											>
-												{d && <Portrait s={s} face={d.face} />}{" "}
 												{d ? "顔グラ変更" : "＋ 顔グラ未設定"}
 											</button>
 											{faceActions}
@@ -495,12 +502,18 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 											)}
 										</section>
 									)}
-									<textarea
-										aria-label="本文"
-										ref={area}
-										value={b.rawText}
-										onChange={(e) => s.input({ ...b, rawText: e.target.value })}
-									/>
+									<Story b={b} s={s}>
+										<textarea
+											className="text"
+											wrap="soft"
+											aria-label="本文"
+											ref={area}
+											value={b.rawText}
+											onChange={(e) =>
+												s.input({ ...b, rawText: e.target.value })
+											}
+										/>
+									</Story>
 									<div className="row">
 										<button
 											className="primary"

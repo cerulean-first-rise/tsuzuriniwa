@@ -21,6 +21,14 @@ nav b {
 
 	--line: #e1e2d8;
 	--serif: "Yu Mincho", "Hiragino Mincho ProN", serif;
+	--reading-size: 19px;
+	--reading-leading: 2;
+	--reading-tracking: normal;
+	--reading-inset: 4px;
+	--reading-space: 16px;
+	--reading-face: 68px;
+	--reading-gap: 12px;
+	--reading-face-height: 100px;
 }
 * {
 	box-sizing: border-box;
@@ -216,11 +224,11 @@ aside {
 }
 .story {
 	align-items: flex-start;
-	gap: 12px;
+	gap: var(--reading-gap);
 }
 .text {
 	white-space: pre-wrap;
-	line-height: 2;
+	line-height: var(--reading-leading);
 	font-family: var(--serif);
 }
 .name {
@@ -247,13 +255,13 @@ aside {
 }
 .portrait {
 	display: block;
-	width: 68px;
+	width: var(--reading-face);
 	flex: none;
 }
 .portrait canvas {
 	width: 100%;
 	height: auto;
-	max-height: 100px;
+	max-height: var(--reading-face-height);
 	object-fit: contain;
 	border-radius: 9px;
 	display: block;
@@ -346,15 +354,17 @@ main:has(.reader) {
 	overscroll-behavior: contain;
 	flex: 1;
 	overflow: auto;
-	padding: 16px 4px;
-	font-size: 19px;
+	padding: 0 var(--reading-inset);
+	scrollbar-width: none;
 }
 .paper button.link {
 	background: transparent;
 	border: none;
 	border-bottom: 1px solid var(--line);
 	border-radius: 0;
-	padding: 18px 0;
+	display: block;
+	padding: 0;
+	margin: 0;
 }
 article {
 	scroll-margin-top: 125px;
@@ -490,14 +500,14 @@ article {
  align-items: center;
  gap: 12px;
  width: 100%;
- margin: 0;
+	margin: 0;
  padding: 0 4px 0 0;
  border: 0;
  background: transparent;
  color: var(--ink);
 }
 .book .link b {
- margin: 0;
+	margin: 0;
  line-height: 1.45;
  white-space: normal;
 }
@@ -521,7 +531,7 @@ article {
  padding-left: 10px;
 }
 .book .primary {
- margin: 0;
+	margin: 0;
 }
 .book .capacity {
  display: grid;
@@ -548,7 +558,7 @@ article {
 }
 .book .capacity progress {
  height: 6px;
- margin: 0;
+	margin: 0;
 }
 .book .capacity-parts {
  justify-content: space-between;
@@ -574,4 +584,55 @@ article {
 }
 .block-actions .danger {
 	margin-top: 6px;
+}
+
+/* All reading surfaces share the page's inline measure inside main. */
+html:has(.reading) {
+	scrollbar-gutter: stable;
+}
+article.card[data-kind] {
+	--card-bleed: 10px;
+	margin-inline: calc(-1 * var(--card-bleed));
+	padding-inline: calc(var(--reading-inset) + var(--card-bleed) - 1px);
+}
+article[data-kind]:not(.selected) {
+	padding-bottom: 0;
+}
+article[data-kind]:not(.selected) .kind-heading {
+	margin-bottom: 0;
+}
+article[data-kind] > button.link {
+	display: block;
+	padding: 0;
+	border: none;
+	margin: 0;
+}
+.reading {
+	padding-block: var(--reading-space);
+	text-align: left;
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
+.reading .text {
+	display: block;
+	font: 400 var(--reading-size) / var(--reading-leading) var(--serif);
+	letter-spacing: var(--reading-tracking);
+	word-spacing: normal;
+	line-break: auto;
+	word-break: normal;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	text-align: left;
+}
+.reading textarea.text {
+	appearance: none;
+	padding: 0;
+	margin: 0;
+	border: none;
+	border-radius: 4px;
+	box-shadow: 0 0 0 4px white, 0 0 0 5px #a3b5ad;
+	scrollbar-width: none;
+}
+.reading textarea.text:focus-visible {
+	outline-offset: 4px;
 }
