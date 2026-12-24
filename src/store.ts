@@ -241,6 +241,9 @@ export class Session {
 			...put,
 		]);
 		validate(w, all);
+		// File access may be deferred by the iOS document provider. Read before opening IndexedDB.
+		const single =
+			files.length === 1 ? await files[0].arrayBuffer() : undefined;
 		const next = {
 			...w,
 			revision: w.revision + 1,
@@ -269,7 +272,11 @@ export class Session {
 				const image = w.images[this.work.images.length + i];
 				ensure(image && file.size);
 				// Keep just one original in JS memory while writing the batch.
-				const bytes = await Dexie.waitFor(file.arrayBuffer());
+				const bytes = single ?? (await Dexie.waitFor(file.arrayBuffer()));
+				ensure(
+					bytes.byteLength === file.size,
+					"元画像を最後まで読み込めませんでした。",
+				);
 				await assets.add({
 					id: image.id,
 					workId: w.id,

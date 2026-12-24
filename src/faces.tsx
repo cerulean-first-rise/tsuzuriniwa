@@ -1,10 +1,10 @@
+import { ImageImport } from "./image-import";
 import { Presets } from "./presets";
 import { useMemo, useState, useRef, useEffect, type ReactNode } from "react";
 import { type Session, assets } from "./store";
 import {
 	id,
 	assign,
-	region,
 	ensure,
 	type Block,
 	type ImageInfo,
@@ -439,11 +439,7 @@ export function Library({ s }: { s: Session }) {
 			}
 		>
 	>({});
-	const fileInput = useRef<HTMLInputElement>(null);
-	const lastUpload = useRef("");
-	const [files, upload] = useState<File[]>([]),
-		[cols, columns] = useState("4"),
-		[rows, lines] = useState("2");
+	const [lastImport, setLastImport] = useState("");
 	const [cell, point] = useState([0, 0]);
 	const a = w.images.find((x) => x.id === image);
 	const target = `${image}:${person}`;
@@ -629,112 +625,19 @@ export function Library({ s }: { s: Session }) {
 					</select>
 				</label>
 				<FaceList key={person} person={person} s={s} />
-				<h3>元画像</h3>
-				<small>複数選択できます。すべて同じ列数・行数で登録します。</small>
-				<input
-					type="file"
-					ref={fileInput}
-					aria-label="画像ファイル"
-					accept="image/*"
-					multiple
-					onChange={(e) => {
-						lastUpload.current = "";
-						upload(Array.from(e.target.files ?? []));
+				<ImageImport
+					s={s}
+					onSaved={(first) => {
+						setLastImport(first);
+						show(first);
+						point([0, 0]);
 					}}
 				/>
-				<button
-					aria-pressed={cols === "1" && rows === "1"}
-					type="button"
-					onClick={() => {
-						columns("1");
-						lines("1");
-					}}
-				>
-					1 × 1
-				</button>
-				<button
-					aria-pressed={cols === "4" && rows === "2"}
-					type="button"
-					onClick={() => {
-						columns("4");
-						lines("2");
-					}}
-				>
-					4 × 2
-				</button>
-				<div className="row">
-					<label>
-						列
-						<input
-							type="number"
-							value={cols}
-							onChange={(e) => columns(e.target.value)}
-						/>
-					</label>
-					<label>
-						行
-						<input
-							type="number"
-							value={rows}
-							onChange={(e) => lines(e.target.value)}
-						/>
-					</label>
-				</div>
-				<button
-					type="button"
-					disabled={!files.length}
-					className="primary"
-					onClick={() =>
-						s.run(async () => {
-							const items: ImageInfo[] = [];
-							for (const file of files) {
-								const img = new Image(),
-									url = URL.createObjectURL(file);
-								try {
-									img.src = url;
-									await img.decode();
-								} catch {
-									throw Error(
-										`「${file.name}」を読み込めません。今回の画像は登録されていません。`,
-									);
-								} finally {
-									URL.revokeObjectURL(url);
-								}
-								const item = {
-									...entry(file.name),
-									width: img.naturalWidth,
-									height: img.naturalHeight,
-									cols: Number(cols),
-									rows: Number(rows),
-								};
-								region(item, 0, 0);
-								items.push(item);
-							}
-							await s.write(
-								{ ...w, images: [...w.images, ...items] },
-								[],
-								[],
-								files,
-							);
-							lastUpload.current = items[0].id;
-							if (files.length > 1) {
-								upload([]);
-								if (fileInput.current) fileInput.current.value = "";
-							}
-							show(items[0].id);
-							point([0, 0]);
-						})
-					}
-				>
-					画像を登録
-				</button>
-				{files.length > 1 && (
-					<small>{files.length}件をまとめて登録します。</small>
-				)}
 				<h3>画像のマス設定</h3>
 				{a ? (
 					<>
 						<ImageSelector
+							key={lastImport}
 							s={s}
 							current={a}
 							select={(id) => {
@@ -742,10 +645,6 @@ export function Library({ s }: { s: Session }) {
 								point([0, 0]);
 							}}
 							removed={(id, next) => {
-								if (lastUpload.current === id) {
-									upload([]);
-									if (fileInput.current) fileInput.current.value = "";
-								}
 								setDrafts((old) =>
 									Object.fromEntries(
 										Object.entries(old).filter(

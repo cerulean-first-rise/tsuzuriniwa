@@ -130,7 +130,7 @@ test("AT-IMG05 容量書込失敗でも削除を全てロールバック", async
 	expect(s.copied).toBe(faces[0].id);
 	expect(s.work.images).toHaveLength(2);
 });
-test("AT-IMG01 一括登録の途中で失敗したら原本を残さない", async () => {
+test("AT-IMG01 同一トランザクション内の書き込み失敗時は未確定の原本を残さない", async () => {
 	const w = create("失敗");
 	await addWork(w);
 	const s = await openWork(w.id, () => {});

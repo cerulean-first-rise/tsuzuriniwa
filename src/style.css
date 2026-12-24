@@ -666,3 +666,9 @@ button.image-delete {
 	display: block;
 	margin: 10px 0 20px;
 }
+.image-names {
+	max-height: 24dvh;
+	overflow: auto;
+	padding-inline-start: 2em;
+	font-size: 14px;
+}

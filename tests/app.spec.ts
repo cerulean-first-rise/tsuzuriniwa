@@ -20,7 +20,7 @@ function ui(p: Page) {
 		await fill("原稿", v);
 		await tap("ブロック化");
 	}
-	async function image(width = 576, height = 288) {
+	async function selectImage(width = 576, height = 288) {
 		const data = await p.evaluate(
 			([width, height]) => {
 				const c = document.createElement("canvas");
@@ -48,6 +48,9 @@ function ui(p: Page) {
 			(input as HTMLInputElement).files = data.files;
 			input.dispatchEvent(new Event("change", { bubbles: true }));
 		}, data);
+	}
+	async function image(width = 576, height = 288) {
+		await selectImage(width, height);
 		await tap("画像を登録");
 		await expect(p.getByRole("status")).toHaveText("保存済み");
 		await expect(p.locator(".grid")).toBeVisible();
@@ -80,7 +83,7 @@ function ui(p: Page) {
 		await tap("完了");
 		await expect(btn("顔グラ変更")).toBeVisible();
 	}
-	return { tap, fill, btn, paste, create, people, face, image };
+	return { tap, fill, btn, paste, create, people, face, image, selectImage };
 }
 test.beforeEach(async ({ page }) => {
 	await page.goto(url);
@@ -436,7 +439,9 @@ test("AT-F/A/N/S 画像とカテゴリ、検索、解除、名前の独立", asy
 		el.dispatchEvent(new Event("change", { bubbles: true }));
 	});
 	await tap("画像を登録");
-	await expect(p.getByRole("alert")).toContainText("画像");
+	await expect(p.getByRole("alert")).toContainText("登録成功 0件・失敗 1件");
+	await expect(p.getByRole("alert")).toContainText("IMG-D.png");
+	await expect(p.getByRole("alert")).toContainText("画像を読み込めません");
 	await tap("閉じる");
 	await image();
 	await expect(p.getByText("人物がありません")).toBeVisible();
@@ -694,7 +699,7 @@ test("AT-F02〜05/F12/F14/R12/S16 画像寸法・分割・遅延読込・通信"
 	page: p,
 }) => {
 	test.setTimeout(90000);
-	const { tap, create, fill, image, face, paste } = ui(p);
+	const { tap, create, fill, image, face, paste, selectImage } = ui(p);
 	const requests: string[] = [];
 	p.on("request", (r) => {
 		if (r.url().startsWith("http") && !r.url().startsWith(url))
@@ -740,6 +745,7 @@ test("AT-F02〜05/F12/F14/R12/S16 画像寸法・分割・遅延読込・通信"
 	await fill("選択行", "2");
 	await expression("端数");
 	for (const invalid of ["0", "-1", "1.5", "102"]) {
+		await selectImage(101, 53);
 		await fill("列", invalid);
 		await tap("画像を登録");
 		await expect(p.getByRole("alert")).toContainText("正の整数");
@@ -1822,6 +1828,7 @@ test("AT-IMG01〜03 複数画像、検索、下書き、登録マス、確認と
 	await expect(options.first()).toContainText("Kei_0.PNG（4×2）0/8");
 	await draft.fill("笑顔");
 	const query = p.getByLabel("ファイル名検索");
+	await p.locator(".grid canvas").scrollIntoViewIfNeeded();
 	await expect(p.locator(".grid canvas")).toHaveJSProperty("width", 16);
 	const reads = await p.evaluateHandle(() => {
 		const stats = { assets: 0, decode: 0 };
@@ -1935,4 +1942,144 @@ test("AT-IMG04 2章の顔グラを解除し、他の元画像を含むZIPを復�
 		await expect(p.locator("article .text")).toHaveText(["「朝」", "地の文"]);
 		await tap("‹ 章一覧");
 	}
+});
+
+test("AT-IMG06 単一・同名・異寸法・連続選択の保存と再読込", async ({
+	page: p,
+}) => {
+	const { create, tap, btn, selectImage } = ui(p);
+	await create();
+	await tap("人物・顔グラ管理");
+	const input = p.getByLabel("画像ファイル");
+	const submit = btn("画像を登録");
+	const options = p.getByLabel("元画像", { exact: true }).locator("option");
+	await expect(submit).toBeDisabled();
+	await selectImage(41, 27);
+	await expect(p.getByText("選択中（1件）")).toBeVisible();
+	await tap("画像を登録");
+	await expect(p.getByText(/1件の画像を登録しました/)).toBeVisible();
+	await expect(submit).toBeDisabled();
+	await expect(input).toHaveValue("");
+	await selectImage(99, 79);
+	await selectImage(41, 30);
+	await expect(p.getByText("選択中（2件）")).toBeVisible();
+	await tap("選択をクリア");
+	await expect(submit).toBeDisabled();
+	await selectImage(16, 12);
+	await selectImage(32, 24);
+	await selectImage(48, 36);
+	await expect(p.getByText("選択中（3件）")).toBeVisible();
+	await tap("画像を登録");
+	await expect(p.getByText(/3件の画像を登録しました/)).toBeVisible();
+	await expect(input).toHaveValue("");
+	await expect(submit).toBeDisabled();
+	await expect(options).toHaveCount(4);
+	await p.reload();
+	await p.locator(".book .link").click();
+	await tap("人物・顔グラ管理");
+	await expect(options).toHaveCount(4);
+	for (const [i, [width, height]] of [
+		[41, 27],
+		[16, 12],
+		[32, 24],
+		[48, 36],
+	].entries()) {
+		await p.getByLabel("元画像", { exact: true }).selectOption({ index: i });
+		await p.locator(".grid canvas").scrollIntoViewIfNeeded();
+		await expect(p.locator(".grid canvas")).toHaveJSProperty("width", width);
+		await expect(p.locator(".grid canvas")).toHaveJSProperty("height", height);
+	}
+});
+
+test("AT-IMG07 一括登録の進捗・一部DB失敗・再試行・重複防止", async ({
+	page: p,
+}) => {
+	const { create, tap, btn } = ui(p);
+	await create();
+	await tap("人物・顔グラ管理");
+	const input = p.getByLabel("画像ファイル");
+	await input.evaluate((el) => {
+		const dt = new DataTransfer();
+		for (const [i, name] of ["同名.png", "中間.png", "同名.png"].entries()) {
+			const c = document.createElement("canvas");
+			c.width = 24 + i;
+			c.height = 9 + i;
+			const bytes = Uint8Array.from(atob(c.toDataURL().split(",")[1]), (ch) =>
+				ch.charCodeAt(0),
+			);
+			dt.items.add(new File([bytes], name, { type: "image/png" }));
+		}
+		(el as HTMLInputElement).files = dt.files;
+		el.dispatchEvent(new Event("change", { bubbles: true }));
+		const decode = HTMLImageElement.prototype.decode;
+		HTMLImageElement.prototype.decode = async function () {
+			HTMLImageElement.prototype.decode = decode;
+			await new Promise<void>((resolve) =>
+				window.addEventListener("continue-test", () => resolve(), {
+					once: true,
+				}),
+			);
+			await decode.call(this);
+		};
+		const put = IDBObjectStore.prototype.put;
+		let count = 0;
+		IDBObjectStore.prototype.put = function (...args) {
+			if (this.name === "works" && ++count === 2) {
+				IDBObjectStore.prototype.put = put;
+				this.transaction.abort();
+				throw new DOMException("テスト容量不足", "QuotaExceededError");
+			}
+			return put.apply(this, args);
+		};
+	});
+	await expect(p.getByText("選択中（3件）")).toBeVisible();
+	await tap("画像を登録");
+	await expect(p.getByText("画像を登録中（1/3件）")).toBeVisible();
+	await expect(btn("画像を登録")).toBeDisabled();
+	await p.evaluate(() => window.dispatchEvent(new Event("continue-test")));
+	const alert = p.getByRole("alert");
+	await expect(alert).toContainText("登録成功 2件・失敗 1件");
+	await expect(alert).toContainText("中間.png");
+	await expect(alert).toContainText("容量");
+	const options = p.getByLabel("元画像", { exact: true }).locator("option");
+	await expect(options).toHaveCount(2);
+	await tap("失敗した画像を再試行");
+	await expect(p.getByText(/1件の画像を登録しました/)).toBeVisible();
+	await expect(input).toHaveValue("");
+	await expect(btn("画像を登録")).toBeDisabled();
+	await p.reload();
+	await p.locator(".book .link").click();
+	await tap("人物・顔グラ管理");
+	await expect(options).toHaveText([/同名.png/, /同名.png/, /中間.png/]);
+	const storage = await p.evaluate(async () => {
+		const db = await new Promise<IDBDatabase>((resolve) => {
+			const req = indexedDB.open("tsuzuriniwa");
+			req.onsuccess = () => resolve(req.result);
+		});
+		try {
+			const tx = db.transaction(["assets", "capacity"]);
+			const [assets, cache] = await Promise.all(
+				["assets", "capacity"].map(
+					(name) =>
+						new Promise<unknown[]>((resolve) => {
+							const req = tx.objectStore(name).getAll();
+							req.onsuccess = () => resolve(req.result);
+						}),
+				),
+			);
+			return {
+				count: assets.length,
+				bytes: (assets as { bytes: ArrayBuffer }[]).reduce(
+					(sum, a) => sum + a.bytes.byteLength,
+					0,
+				),
+				cached: (cache[0] as { imageBytes: number }).imageBytes,
+			};
+		} finally {
+			db.close();
+		}
+	});
+	expect(storage.count).toBe(3);
+	expect(storage.bytes).toBeGreaterThan(0);
+	expect(storage.cached).toBe(storage.bytes);
 });
