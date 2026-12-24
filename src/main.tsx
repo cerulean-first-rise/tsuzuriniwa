@@ -205,19 +205,25 @@ function App() {
 							>
 								再試行
 							</button>
-							<button
-								type="button"
-								onClick={() => {
-									s.error = "";
-									s.status = s.idleStatus;
-									render();
-								}}
-							>
+							<button type="button" onClick={() => s.clearError()}>
 								閉じる
 							</button>
 						</aside>
 					)}
-					<fieldset disabled={s.busy || loading}>
+					<fieldset
+						disabled={s.busy || loading}
+						// A failed command captures its form values. Never replay it after
+						// the user edits a field, switches targets or cancels the form.
+						onChangeCapture={() => s.clearError()}
+						onClickCapture={(event) => {
+							if (
+								!s.draft &&
+								event.target instanceof Element &&
+								event.target.closest("button")
+							)
+								s.clearError();
+						}}
+					>
 						{page === "章一覧" ? (
 							<Chapters
 								s={s}

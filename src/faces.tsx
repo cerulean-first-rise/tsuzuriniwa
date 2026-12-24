@@ -31,6 +31,7 @@ function Picture({ a, rect }: { a: ImageInfo; rect?: Rect }) {
 				observer.disconnect();
 				async function load(node: HTMLCanvasElement) {
 					const file = await assets.get(a.id);
+					if (!live) return;
 					ensure(file && file.workId === a.workId);
 					const url = URL.createObjectURL(
 						new Blob([file.bytes], { type: file.mime }),
@@ -83,7 +84,7 @@ export function Portrait({ s, face }: { s: Session; face: string }) {
 		a = s.work.images.find((x) => x.id === f?.image);
 	return f && a ? (
 		<span className="portrait" title={f.name}>
-			<Picture a={a} rect={f.rect} />
+			<Picture key={f.id} a={a} rect={f.rect} />
 		</span>
 	) : null;
 }
@@ -680,7 +681,7 @@ export function Library({ s }: { s: Session }) {
 								]);
 							}}
 						>
-							<Picture a={a} />
+							<Picture key={a.id} a={a} />
 							{[...layout].map(([n, x]) => (
 								<b
 									key={n}

@@ -2083,3 +2083,99 @@ test("AT-IMG07 一括登録の進捗・一部DB失敗・再試行・重複防止
 	expect(storage.bytes).toBeGreaterThan(0);
 	expect(storage.cached).toBe(storage.bytes);
 });
+
+test("AT-QA01 保存失敗後に変更・取消したフォームは古い値を再試行しない", async ({
+	page: p,
+}) => {
+	const { tap, fill, create, btn } = ui(p);
+	await create();
+	await tap("改名");
+	await fill("章タイトル", "変更前");
+	await fault(p, true);
+	await tap("名前を保存");
+	await expect(p.getByRole("alert")).toContainText("保存失敗");
+	await fault(p, false);
+	await fill("章タイトル", "最新");
+	await expect(btn("再試行")).toHaveCount(0);
+	await tap("名前を保存");
+	await expect(p.getByText("最新", { exact: true })).toBeVisible();
+	await tap("改名");
+	await fill("章タイトル", "取り消す変更");
+	await fault(p, true);
+	await tap("名前を保存");
+	await expect(p.getByRole("alert")).toBeVisible();
+	await fault(p, false);
+	await tap("取消");
+	await expect(btn("再試行")).toHaveCount(0);
+	await p.reload();
+	await p.locator(".book .link").click();
+	await expect(p.getByText("最新", { exact: true })).toBeVisible();
+});
+
+test("AT-QA02 CRLFの既存本文でカーソル位置を維持して分割・Undo", async ({
+	page: p,
+}) => {
+	const { create, tap, paste } = ui(p);
+	await create();
+	await p.getByRole("button", { name: /無題の章/ }).click();
+	await paste("既存本文");
+	await expect(p.locator("article .text")).toHaveText("既存本文");
+	await tap("‹ 章一覧");
+	await tap("‹ 作品棚");
+	await p.evaluate(async () => {
+		const db = await new Promise<IDBDatabase>((resolve, reject) => {
+			const request = indexedDB.open("tsuzuriniwa");
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+		const tx = db.transaction(["blocks", "capacity"], "readwrite");
+		const store = tx.objectStore("blocks"),
+			q = store.getAll();
+		q.onsuccess = () => {
+			const [b] = q.result;
+			store.put({ ...b, rawText: "甲\r\n文章🌸末尾" });
+			tx.objectStore("capacity").delete(b.workId);
+		};
+		await new Promise<void>((resolve, reject) => {
+			tx.oncomplete = () => resolve();
+			tx.onabort = () => reject(tx.error);
+		});
+		db.close();
+	});
+	await p.reload();
+	await tap("続きから編集");
+	const area = p.getByLabel("本文", { exact: true });
+	await expect(area).toHaveValue("甲\n文章🌸末尾");
+	await area.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(6, 6));
+	await tap("位置分割");
+	await expect(area).toHaveValue("甲\n文章🌸");
+	await expect(p.locator("article .link .text")).toHaveText("末尾");
+	await tap("元に戻す");
+	await expect(area).toHaveValue("甲\n文章🌸末尾");
+});
+
+test("AT-QA03 画像表示に失敗しても別の画像で再開できる", async ({
+	page: p,
+}) => {
+	const { create, tap, image } = ui(p);
+	await create();
+	await tap("人物・顔グラ管理");
+	await p.evaluate(() => {
+		const decode = HTMLImageElement.prototype.decode;
+		let n = 0;
+		HTMLImageElement.prototype.decode = function () {
+			if (++n === 2) {
+				HTMLImageElement.prototype.decode = decode;
+				return Promise.reject(new Error("一時的な描画失敗"));
+			}
+			return decode.call(this);
+		};
+	});
+	await image(96, 48);
+	await p.locator(".grid").scrollIntoViewIfNeeded();
+	await expect(p.getByText("画像読込失敗")).toBeVisible();
+	await image(64, 32);
+	await p.locator(".grid").scrollIntoViewIfNeeded();
+	await expect(p.locator(".grid canvas")).toHaveJSProperty("width", 64);
+	await expect(p.getByText("画像読込失敗")).toHaveCount(0);
+});

@@ -3,6 +3,7 @@ import {
 	blank,
 	create,
 	validate,
+	sourceOffset,
 	split,
 	region,
 	merge,
@@ -186,4 +187,15 @@ test("AT-T13/14 装飾済み範囲と結合文字の途中を拒否", () => {
 	expect(parse("《《月《つき》》》")).toEqual([
 		{ start: 0, end: 9, text: "《《月《つき》》》" },
 	]);
+});
+
+test("AT-QA02 混在したCRLFでも原文を正規化せず分割", () => {
+	const raw = "朝\r\n\r\n夜🌸\n続き";
+	const pos = sourceOffset(raw, "朝\n\n夜🌸".length);
+	const pieces = split(block(raw), pos);
+	expect(pieces.map((b) => b.rawText)).toEqual(["朝\r\n\r\n夜🌸", "\n続き"]);
+	expect(sourceOffset(raw, 0)).toBe(0);
+	expect(sourceOffset(raw, raw.replaceAll("\r\n", "\n").length)).toBe(
+		raw.length,
+	);
 });

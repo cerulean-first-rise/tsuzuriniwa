@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import {
 	type Block,
 	assign,
 	blank,
 	split,
+	sourceOffset,
 	merge,
 	parse,
 	segmenter,
@@ -47,7 +48,8 @@ function Text({ raw }: { raw: string }) {
 		</span>
 	);
 }
-function Story({
+// Saved blocks are immutable. Library and name-setting changes remount the editor.
+const Story = memo(function Story({
 	s,
 	b,
 	children,
@@ -66,7 +68,7 @@ function Story({
 			</span>
 		</span>
 	);
-}
+});
 function Mark({
 	b,
 	save,
@@ -379,7 +381,10 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 						)}
 					</div>
 				);
-				const p = s.work.people.find((x) => x.id === d?.person);
+				const p =
+					active && d
+						? s.work.people.find((x) => x.id === d.person)
+						: undefined;
 				function move(delta: number) {
 					change((list) => {
 						const [moved] = list.splice(i, 1);
@@ -388,10 +393,16 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 					});
 				}
 				function divide(byLine: boolean) {
-					const a = area.current?.selectionStart,
-						z = area.current?.selectionEnd;
+					const field = area.current;
+					if (!field) return;
+					const a = byLine
+							? undefined
+							: sourceOffset(b.rawText, field.selectionStart),
+						z = byLine
+							? undefined
+							: sourceOffset(b.rawText, field.selectionEnd);
 					change((list) => {
-						list.splice(i, 1, ...split(list[i], byLine ? undefined : a, z));
+						list.splice(i, 1, ...split(list[i], a, z));
 						return i;
 					}, !byLine);
 				}

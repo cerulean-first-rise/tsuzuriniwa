@@ -141,18 +141,19 @@ export function validate(w: Work, blocks: Block[]) {
 	});
 	for (const preset of w.presets) checkPreset(w, preset);
 	for (const a of w.images) region(a, 0, 0);
+	// Validate every reference once per save without scanning the entire library per block.
+	const categories = new Map(w.categories.map((c) => [c.id, c.type]));
+	const images = new Map(w.images.map((a) => [a.id, a]));
+	const people = new Set(w.people.map((p) => p.id));
+	const owners = new Map<string, string>();
 	const category = (key: string, type: string) =>
-		!key || w.categories.some((x) => x.id === key && x.type === type);
+		!key || categories.get(key) === type;
 	for (const p of w.people) ensure(category(p.category, "人物"));
 	const names = new Set<string>();
 	for (const f of w.faces) {
-		const a = w.images.find((x) => x.id === f.image),
+		const a = images.get(f.image),
 			{ x, y, w: width, h } = f.rect;
-		ensure(
-			a &&
-				category(f.category, "表情") &&
-				w.people.some((p) => p.id === f.person),
-		);
+		ensure(a && category(f.category, "表情") && people.has(f.person));
 		ensure(
 			[x, y, width, h].every(Number.isSafeInteger) &&
 				x >= 0 &&
@@ -166,6 +167,7 @@ export function validate(w: Work, blocks: Block[]) {
 		const key = `${f.person}:${f.name.trim()}`;
 		ensure(!names.has(key), "同じ人物に同名の表情があります");
 		names.add(key);
+		owners.set(f.id, f.person);
 	}
 	const counts = new Map(w.chapters.map((c) => [c.id, 0]));
 	for (const b of blocks) {
@@ -180,7 +182,8 @@ export function validate(w: Work, blocks: Block[]) {
 		if (d)
 			ensure(
 				b.kind === "会話" &&
-					w.faces.some((f) => f.id === d.face && f.person === d.person),
+					owners.has(d.face) &&
+					owners.get(d.face) === d.person,
 			);
 	}
 }
@@ -295,6 +298,15 @@ export function decorate(
 				? `《《${t.text}》》`
 				: `${mark + t.text}《${reading}》`;
 	return raw.slice(0, t.start) + value + raw.slice(t.end);
+}
+// Textarea selection offsets use LF even when restored source text contains CRLF.
+export function sourceOffset(raw: string, offset: number) {
+	if (!raw.includes("\r\n")) return offset;
+	let index = 0;
+	for (let n = 0; n < offset && index < raw.length; n++) {
+		index += raw[index] === "\r" && raw[index + 1] === "\n" ? 2 : 1;
+	}
+	return index;
 }
 export function split(b: Block, start?: number, end = start) {
 	const s = b.rawText;
