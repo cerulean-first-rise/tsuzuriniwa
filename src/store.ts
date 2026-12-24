@@ -164,22 +164,83 @@ export class Session {
 			]
 		);
 	}
+	imageUsage(image: string) {
+		const faces = new Set(
+			this.work.faces.filter((f) => f.image === image).map((f) => f.id),
+		);
+		const blocks = this.all.filter(
+			(b) => b.dialogue && faces.has(b.dialogue.face),
+		);
+		return { faces, blocks };
+	}
+	async deleteImage(image: string) {
+		await this.flush();
+		const w = this.work;
+		ensure(
+			w.images.some((a) => a.id === image),
+			"元画像が見つかりません",
+		);
+		const { faces, blocks } = this.imageUsage(image);
+		// History uses object identity. Share each replacement across every snapshot.
+		const replacements = new Map<Block, Block>();
+		function detach(b: Block) {
+			if (!b.dialogue || !faces.has(b.dialogue.face)) return b;
+			const next = replacements.get(b) ?? { ...b, dialogue: null };
+			replacements.set(b, next);
+			return next;
+		}
+		await this.commit(
+			{
+				...w,
+				images: w.images.filter((a) => a.id !== image),
+				faces: w.faces.filter((f) => !faces.has(f.id)),
+			},
+			blocks,
+			blocks.map(detach),
+			[],
+			true,
+			image,
+		);
+		if (this.copied && faces.has(this.copied)) this.copied = undefined;
+		for (const change of [...this.past, ...this.future]) {
+			change.before = change.before.map(detach);
+			change.after = change.after.map(detach);
+		}
+	}
 	async write(
 		w: Work,
 		remove: Block[] = [],
 		put: Block[] = [],
-		blob?: Blob,
+		blob?: Blob | Blob[],
 		content = true,
 	) {
+		return this.commit(
+			w,
+			remove,
+			put,
+			blob ? (Array.isArray(blob) ? blob : [blob]) : [],
+			content,
+		);
+	}
+	private async commit(
+		w: Work,
+		remove: Block[],
+		put: Block[],
+		files: Blob[],
+		content: boolean,
+		deleted?: string,
+	) {
 		ensure(w.id === this.work.id && w.revision === this.work.revision);
-		ensure(w.images.length === this.work.images.length + (blob ? 1 : 0));
+		ensure(
+			w.images.length ===
+				this.work.images.length + files.length - (deleted ? 1 : 0),
+		);
 		const removed = new Set(remove.map((x) => x.id));
 		const all = order(w, [
 			...this.all.filter((x) => !removed.has(x.id)),
 			...put,
 		]);
 		validate(w, all);
-		const bytes = await blob?.arrayBuffer();
 		const next = {
 			...w,
 			revision: w.revision + 1,
@@ -198,30 +259,36 @@ export class Session {
 				),
 				"履歴と保存内容が一致しません",
 			);
-			if (blob && bytes) {
-				const image = w.images.at(-1);
-				ensure(image && blob.size);
+			if (deleted) {
+				const ids = await assets.where("workId").equals(w.id).primaryKeys();
+				ensure(ids.includes(deleted), "元画像の所属を確認できません");
+				await assets.delete(deleted);
+			}
+			const added: Capacity["originals"] = [];
+			for (const [i, file] of files.entries()) {
+				const image = w.images[this.work.images.length + i];
+				ensure(image && file.size);
+				// Keep just one original in JS memory while writing the batch.
+				const bytes = await Dexie.waitFor(file.arrayBuffer());
 				await assets.add({
 					id: image.id,
 					workId: w.id,
 					bytes,
-					mime: blob.type,
+					mime: file.type,
 				});
+				added.push({ id: image.id, size: file.size, mime: file.type });
 			}
 			if (remove.length) await rows.bulkDelete(remove.map((x) => x.id));
 			if (put.length) await rows.bulkAdd(put);
 			await works.put(next);
 			const cache = await sizes.get(w.id);
 			if (cache?.revision === w.revision) {
-				if (blob)
-					cache.originals.push({
-						id: w.images[w.images.length - 1].id,
-						size: blob.size,
-						mime: blob.type,
-					});
+				if (deleted)
+					cache.originals = cache.originals.filter((x) => x.id !== deleted);
+				cache.originals.push(...added);
 				const changed = cache.blockBytes - blockBytes(remove) + blockBytes(put);
 				await sizes.put(measure(next, all.length, changed, cache.originals));
-			}
+			} else if (deleted) await recalculate(w.id);
 		});
 		this.work = next;
 		this.all = all;

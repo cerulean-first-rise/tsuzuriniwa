@@ -662,3 +662,7 @@ article[data-kind].selected > .kind-heading {
 	border-radius: 8px;
 	scrollbar-width: none;
 }
+button.image-delete {
+	display: block;
+	margin: 10px 0 20px;
+}

@@ -672,6 +672,8 @@ test("AT-R03/R07/S14 空章を越える、再読み込み、表示の独立", as
 	await create("雨の駅");
 	await p.getByRole("button", { name: /無題の章/ }).click();
 	await paste("雨の本文");
+	await expect(p.locator("article .text")).toHaveText("雨の本文");
+	await expect(p.getByRole("status")).toHaveText("保存済み");
 	await p.reload();
 	await p
 		.locator("article")
@@ -1786,5 +1788,151 @@ test("AT-UI04 本文の行頭・実効幅・顔グラ・表示名を顔グラ選
 		await tap("‹ 編集に戻る");
 		await p.locator("article .link").click();
 		await expect(p.getByLabel("本文", { exact: true })).toHaveValue(c.raw);
+	}
+});
+
+test("AT-IMG01〜03 複数画像、検索、下書き、登録マス、確認と削除", async ({
+	page: p,
+}) => {
+	test.setTimeout(120000);
+	const { create, tap, fill, btn } = ui(p);
+	await p.setViewportSize({ width: 375, height: 812 });
+	await create();
+	await tap("人物・顔グラ管理");
+	await fill("内部管理名", "美咲");
+	await tap("人物を登録");
+	await p.getByLabel("画像ファイル").evaluate((el) => {
+		const data = new DataTransfer();
+		const c = document.createElement("canvas");
+		c.width = 16;
+		c.height = 8;
+		const bytes = Uint8Array.from(atob(c.toDataURL().split(",")[1]), (ch) =>
+			ch.charCodeAt(0),
+		);
+		for (let i = 0; i < 100; i++)
+			data.items.add(new File([bytes], `Kei_${i}.PNG`, { type: "image/png" }));
+		(el as HTMLInputElement).files = data.files;
+		el.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+	await tap("画像を登録");
+	const select = p.getByLabel("元画像", { exact: true }),
+		options = select.locator("option:not([disabled])"),
+		draft = p.getByPlaceholder("表情名");
+	await expect(options).toHaveCount(100, { timeout: 45000 });
+	await expect(options.first()).toContainText("Kei_0.PNG（4×2）0/8");
+	await draft.fill("笑顔");
+	const query = p.getByLabel("ファイル名検索");
+	await expect(p.locator(".grid canvas")).toHaveJSProperty("width", 16);
+	const reads = await p.evaluateHandle(() => {
+		const stats = { assets: 0, decode: 0 };
+		const get = IDBObjectStore.prototype.get;
+		IDBObjectStore.prototype.get = function (key) {
+			if (this.name === "assets") stats.assets++;
+			return get.call(this, key);
+		};
+		const decode = HTMLImageElement.prototype.decode;
+		HTMLImageElement.prototype.decode = function () {
+			stats.decode++;
+			return decode.call(this);
+		};
+		return stats;
+	});
+	await query.fill("EI_99.p");
+	await expect(p.getByText("1件 / 全100件", { exact: true })).toBeVisible();
+	await expect(options).toHaveCount(1);
+	await expect(options.first()).toContainText("Kei_99.PNG");
+	await expect(select).toHaveValue("");
+	await query.fill("存在しない");
+	await expect(p.getByText(/該当する画像がありません/)).toBeVisible();
+	await expect(select).toBeDisabled();
+	await expect(draft).toHaveValue("笑顔");
+	await query.fill("");
+	await expect(options).toHaveCount(100);
+	expect(await reads.jsonValue()).toEqual({ assets: 0, decode: 0 });
+	await expect(draft).toHaveValue("笑顔");
+	await tap("表情を登録");
+	await expect(options.first()).toContainText("1/8");
+	await fill("選択列", "2");
+	await draft.fill("下書き");
+	await query.fill("_99");
+	await select.selectOption({ index: 1 });
+	await expect(draft).toHaveValue("");
+	await query.fill("");
+	await select.selectOption({ index: 0 });
+	await fill("選択列", "2");
+	await expect(draft).toHaveValue("下書き");
+	const remove = btn("この画像を削除");
+	async function confirmImage(accept: boolean) {
+		const event = p.waitForEvent("dialog");
+		const click = remove.click();
+		const d = await event;
+		const msg = d.message();
+		if (accept) await d.accept();
+		else await d.dismiss();
+		await click;
+		return msg;
+	}
+	const msg = await confirmImage(false);
+	expect(msg).toContain("Kei_0.PNG");
+	expect(msg).toContain("表情：1件");
+	expect(msg).toContain("全章で0件");
+	await expect(draft).toHaveValue("下書き");
+	await confirmImage(true);
+	await expect(options).toHaveCount(99);
+	await expect(btn("笑顔を編集")).toHaveCount(0);
+	expect(await confirmImage(true)).toContain("表情：0件");
+	await expect(options).toHaveCount(98);
+	expect(
+		await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+	).toBe(true);
+});
+
+test("AT-IMG04 2章の顔グラを解除し、他の元画像を含むZIPを復元", async ({
+	page: p,
+}) => {
+	test.setTimeout(120000);
+	const { create, people, tap, fill, paste, face, image } = ui(p);
+	await create();
+	await people();
+	await fill("章タイトル", "二章");
+	await tap("章を作成");
+	for (const title of ["無題の章", "二章"]) {
+		await p.getByRole("button", { name: new RegExp(title) }).click();
+		await paste("「朝」\n地の文");
+		await p.locator("article .link").first().click();
+		await face("通常");
+		await tap("顔グラをコピー");
+		await tap("‹ 章一覧");
+	}
+	await tap("人物・顔グラ管理");
+	await image(64, 32);
+	const select = p.getByLabel("元画像", { exact: true });
+	await select.selectOption({ index: 0 });
+	let msg = "";
+	p.once("dialog", async (d) => {
+		msg = d.message();
+		await d.accept();
+	});
+	await tap("この画像を削除");
+	await expect(select.locator("option")).toHaveCount(1);
+	expect(msg).toContain("表情：2件");
+	expect(msg).toContain("全章で2件");
+	await tap("‹ 章一覧");
+	await tap("‹ 作品棚");
+	await p.getByText("バックアップ・復元", { exact: true }).click();
+	await tap("ZIPを作成");
+	const [zip] = await Promise.all([
+		p.waitForEvent("download"),
+		tap("ZIPを保存"),
+	]);
+	await p.getByLabel("復元するZIP").setInputFiles(await zip.path());
+	await tap("新しい作品として復元");
+	await expect(p.locator("article")).toHaveCount(2);
+	await p.locator("article.book .link").first().click();
+	for (const title of ["無題の章", "二章"]) {
+		await p.getByRole("button", { name: new RegExp(title) }).click();
+		await expect(p.locator("article").first()).toContainText("顔グラ未設定");
+		await expect(p.locator("article .text")).toHaveText(["「朝」", "地の文"]);
+		await tap("‹ 章一覧");
 	}
 });

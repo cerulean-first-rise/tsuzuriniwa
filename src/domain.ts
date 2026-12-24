@@ -388,12 +388,30 @@ function checkLayout(w: Work, p: Layout) {
 	}
 }
 // Recover the grid cell from region()'s rounded-down top-left pixel.
+function cellOf(a: ImageInfo, rect: Rect) {
+	return {
+		column: Math.ceil((rect.x * a.cols) / a.width),
+		row: Math.ceil((rect.y * a.rows) / a.height),
+	};
+}
+export function occupiedCells(images: ImageInfo[], faces: Face[]) {
+	const byId = new Map(images.map((a) => [a.id, a]));
+	const used = new Map<string, Set<number>>();
+	for (const f of faces) {
+		const a = byId.get(f.image);
+		if (!a) continue;
+		const { column, row } = cellOf(a, f.rect);
+		const slots = used.get(a.id) ?? new Set<number>();
+		slots.add(row * a.cols + column);
+		used.set(a.id, slots);
+	}
+	return used;
+}
 export function registeredSlots(w: Work, a: ImageInfo, person: string) {
 	const result = new Map<number, PresetSlot>();
 	for (const f of w.faces) {
 		if (f.image !== a.id || f.person !== person) continue;
-		const column = Math.ceil((f.rect.x * a.cols) / a.width),
-			row = Math.ceil((f.rect.y * a.rows) / a.height);
+		const { column, row } = cellOf(a, f.rect);
 		result.set(row * a.cols + column, {
 			column,
 			row,

@@ -1,5 +1,5 @@
 import { Presets } from "./presets";
-import { useState, useRef, useEffect, type ReactNode } from "react";
+import { useMemo, useState, useRef, useEffect, type ReactNode } from "react";
 import { type Session, assets } from "./store";
 import {
 	id,
@@ -13,6 +13,7 @@ import {
 	type Entry,
 	type Face,
 	type PresetSlot,
+	occupiedCells,
 	registeredSlots,
 	registerLayout,
 } from "./domain";
@@ -322,6 +323,101 @@ function FaceList({ s, person }: { s: Session; person: string }) {
 	);
 }
 
+function ImageSelector({
+	s,
+	current,
+	select,
+	removed,
+}: {
+	s: Session;
+	current: ImageInfo;
+	select: (id: string) => void;
+	removed: (image: string, next: string) => void;
+}) {
+	const [query, search] = useState("");
+	const { images, faces } = s.work;
+	const options = useMemo(() => {
+		const used = occupiedCells(images, faces);
+		return images.map((a, i) => ({
+			id: a.id,
+			key: a.name.toLowerCase(),
+			label: `${i + 1}. ${a.name}（${a.cols}×${a.rows}）${used.get(a.id)?.size ?? 0}/${a.cols * a.rows}`,
+		}));
+	}, [images, faces]);
+	const term = query.toLowerCase();
+	const matches = options.filter((x) => x.key.includes(term));
+	const visible = matches.some((x) => x.id === current.id);
+	function remove() {
+		return s.run(async () => {
+			const { faces, blocks } = s.imageUsage(current.id);
+			if (
+				!window.confirm(
+					[
+						`「${current.name}」を削除しますか？`,
+						`登録済みの表情：${faces.size}件`,
+						`使用中のブロック：全章で${blocks.length}件`,
+						"元画像と紐づく表情、この画像の未確定入力を削除します。使用中のブロックは顔グラ未設定になります。本文・種別・人物・カテゴリ・プリセットは残ります。",
+						"この削除は元に戻せません。",
+					].join("\n"),
+				)
+			)
+				return;
+			await s.deleteImage(current.id);
+			const index = matches.findIndex((x) => x.id === current.id);
+			const next = matches[index + 1] ?? matches[index - 1];
+			if (!next) search("");
+			removed(current.id, next?.id ?? s.work.images[0]?.id ?? "");
+		});
+	}
+	return (
+		<>
+			<label>
+				ファイル名検索
+				<input
+					type="search"
+					value={query}
+					placeholder="ファイル名の一部"
+					onChange={(e) => search(e.target.value)}
+				/>
+			</label>
+			<small aria-live="polite">
+				{matches.length}件 / 全{images.length}件
+				{!matches.length && "　該当する画像がありません"}
+			</small>
+			<select
+				aria-label="元画像"
+				value={visible ? current.id : ""}
+				disabled={!matches.length}
+				onChange={(e) => select(e.target.value)}
+			>
+				{!visible && (
+					<option disabled value="">
+						検索結果から選択
+					</option>
+				)}
+				{matches.map((x) => (
+					<option key={x.id} value={x.id}>
+						{x.label}
+					</option>
+				))}
+			</select>
+			<small>
+				編集中　{options.find((x) => x.id === current.id)?.label}
+				{!visible && "（検索対象外）"}
+			</small>
+			<small>登録済みマス数 / 全マス数。空きマスがあっても使えます。</small>
+			<button
+				type="button"
+				className="danger image-delete"
+				disabled={!visible}
+				onClick={remove}
+			>
+				この画像を削除
+			</button>
+		</>
+	);
+}
+
 export function Library({ s }: { s: Session }) {
 	const w = s.work;
 	const [key, select] = useState(""),
@@ -343,7 +439,9 @@ export function Library({ s }: { s: Session }) {
 			}
 		>
 	>({});
-	const [file, upload] = useState<File>(),
+	const fileInput = useRef<HTMLInputElement>(null);
+	const lastUpload = useRef("");
+	const [files, upload] = useState<File[]>([]),
 		[cols, columns] = useState("4"),
 		[rows, lines] = useState("2");
 	const [cell, point] = useState([0, 0]);
@@ -532,11 +630,17 @@ export function Library({ s }: { s: Session }) {
 				</label>
 				<FaceList key={person} person={person} s={s} />
 				<h3>元画像</h3>
+				<small>複数選択できます。すべて同じ列数・行数で登録します。</small>
 				<input
 					type="file"
+					ref={fileInput}
 					aria-label="画像ファイル"
 					accept="image/*"
-					onChange={(e) => upload(e.target.files?.[0])}
+					multiple
+					onChange={(e) => {
+						lastUpload.current = "";
+						upload(Array.from(e.target.files ?? []));
+					}}
 				/>
 				<button
 					aria-pressed={cols === "1" && rows === "1"}
@@ -578,59 +682,81 @@ export function Library({ s }: { s: Session }) {
 				</div>
 				<button
 					type="button"
-					disabled={!file}
+					disabled={!files.length}
 					className="primary"
 					onClick={() =>
 						s.run(async () => {
-							if (!file) return;
-							const img = new Image(),
-								url = URL.createObjectURL(file);
-							try {
-								img.src = url;
-								await img.decode();
-							} catch {
-								throw Error("画像を読み込めません。別の画像を選択してください");
-							} finally {
-								URL.revokeObjectURL(url);
+							const items: ImageInfo[] = [];
+							for (const file of files) {
+								const img = new Image(),
+									url = URL.createObjectURL(file);
+								try {
+									img.src = url;
+									await img.decode();
+								} catch {
+									throw Error(
+										`「${file.name}」を読み込めません。今回の画像は登録されていません。`,
+									);
+								} finally {
+									URL.revokeObjectURL(url);
+								}
+								const item = {
+									...entry(file.name),
+									width: img.naturalWidth,
+									height: img.naturalHeight,
+									cols: Number(cols),
+									rows: Number(rows),
+								};
+								region(item, 0, 0);
+								items.push(item);
 							}
-							const item = {
-								...entry(file.name),
-								width: img.naturalWidth,
-								height: img.naturalHeight,
-								cols: Number(cols),
-								rows: Number(rows),
-							};
-							region(item, 0, 0);
 							await s.write(
-								{ ...w, images: [...w.images, item] },
+								{ ...w, images: [...w.images, ...items] },
 								[],
 								[],
-								file,
+								files,
 							);
-							show(item.id);
+							lastUpload.current = items[0].id;
+							if (files.length > 1) {
+								upload([]);
+								if (fileInput.current) fileInput.current.value = "";
+							}
+							show(items[0].id);
 							point([0, 0]);
 						})
 					}
 				>
 					画像を登録
 				</button>
+				{files.length > 1 && (
+					<small>{files.length}件をまとめて登録します。</small>
+				)}
 				<h3>画像のマス設定</h3>
 				{a ? (
 					<>
-						<select
-							aria-label="元画像"
-							value={image}
-							onChange={(e) => {
-								show(e.target.value);
+						<ImageSelector
+							s={s}
+							current={a}
+							select={(id) => {
+								show(id);
 								point([0, 0]);
 							}}
-						>
-							{w.images.map((img, i) => (
-								<option key={img.id} value={img.id}>
-									{i + 1}. {img.name}（{img.cols}×{img.rows}）
-								</option>
-							))}
-						</select>
+							removed={(id, next) => {
+								if (lastUpload.current === id) {
+									upload([]);
+									if (fileInput.current) fileInput.current.value = "";
+								}
+								setDrafts((old) =>
+									Object.fromEntries(
+										Object.entries(old).filter(
+											([key]) => !key.startsWith(`${id}:`),
+										),
+									),
+								);
+								show(next);
+								point([0, 0]);
+							}}
+						/>
 						<button
 							type="button"
 							className="grid"
