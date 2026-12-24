@@ -288,5 +288,63 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 		"title",
 		"表情199",
 	);
+	await tap("‹ 章一覧");
+	await tap("‹ 作品棚");
+	await p
+		.locator(".book")
+		.filter({ hasText: "合成長編" })
+		.first()
+		.getByText("作品をコピー")
+		.click();
+	await measure("copy", async () => {
+		await tap("コピーを作成");
+		await expect(p.locator(".book")).toHaveCount(5, { timeout: 120000 });
+	});
+	await p.reload();
+	const copied = p.locator(".book").filter({ hasText: "合成長編（コピー）" });
+	await expect(copied.locator(".capacity")).toBeVisible();
+	const result = await p.evaluate(async () => {
+		const db = await new Promise<IDBDatabase>((resolve, reject) => {
+			const req = indexedDB.open("tsuzuriniwa");
+			req.onsuccess = () => resolve(req.result);
+			req.onerror = () => reject(req.error);
+		});
+		const tx = db.transaction(["works", "assets", "blocks"]);
+		const read = <T>(req: IDBRequest<T>) =>
+			new Promise<T>((resolve, reject) => {
+				req.onsuccess = () => resolve(req.result);
+				req.onerror = () => reject(req.error);
+			});
+		const works: Work[] = await read(tx.objectStore("works").getAll());
+		const work = works.find((w) => w.title === "合成長編（コピー）");
+		if (!work) throw Error("copy");
+		const [images, blocks] = await Promise.all(
+			["assets", "blocks"].map((t) =>
+				read(tx.objectStore(t).index("workId").count(work.id)),
+			),
+		);
+		db.close();
+		return {
+			images,
+			blocks,
+			faces: work.faces.length,
+			chapters: work.chapters.length,
+		};
+	});
+	expect(result).toEqual({
+		images: 300,
+		blocks: 2000,
+		faces: 2000,
+		chapters: 4,
+	});
+	await copied.locator(".link").click();
+	await p.getByText("章0", { exact: true }).click();
+	await expect(p.locator("article .text").first()).toHaveText(
+		`${original}追記`,
+	);
+	await expect(p.locator("article .portrait").first()).toHaveAttribute(
+		"title",
+		"表情199",
+	);
 	expect(external).toEqual([]);
 });

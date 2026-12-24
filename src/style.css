@@ -80,6 +80,7 @@ h2,
 	border-radius: 7px;
 	transform: rotate(-5deg);
 }
+.work-copy small { display:block; margin-bottom:10px }
 .brand small {
 	margin-left: auto;
 }
@@ -672,3 +673,40 @@ button.image-delete {
 	padding-inline-start: 2em;
 	font-size: 14px;
 }
+
+.work-copy {
+ width:min(92vw, 420px);
+ max-height:88dvh;
+ overflow:auto;
+ overflow-wrap:anywhere;
+ border:0;
+ border-radius:16px;
+ padding:20px;
+ color:var(--ink);
+}
+.work-copy::backdrop { background:#122c3488 }
+.work-copy h2 { margin:0 0 12px }
+.work-copy strong { display:block; margin:4px 0 16px }
+.work-copy legend { font-weight:700; padding:0 }
+.work-copy label:has(input[type=radio]) {
+ display:flex;
+ align-items:center;
+ gap:10px;
+ min-height:44px;
+ padding-inline:8px;
+ margin:4px 2px;
+}
+.work-copy label:has(input[type=radio]:checked) {
+ background:var(--chosen);
+ outline:2px solid var(--selection);
+ border-radius:8px;
+ }
+.work-copy input[type=radio] {
+ width:21px;
+ min-height:0;
+ height:21px;
+ padding:0;
+ accent-color:var(--action);
+ margin:0;
+}
+.book [role=status], .work-copy [role=status] { color:var(--action) }

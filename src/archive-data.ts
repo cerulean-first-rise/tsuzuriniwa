@@ -126,7 +126,7 @@ export function checked(value: unknown, keys: Set<string>): Payload {
 	return { work: w, blocks };
 }
 
-// Only mutate the validated, detached archive copy. References never use live DB keys.
+// Both restore and work copy pass a detached payload from checked().
 export function reissue({ work: w, blocks }: Payload) {
 	const keys = new Map<string, string>();
 	const ref = (old: string) => {

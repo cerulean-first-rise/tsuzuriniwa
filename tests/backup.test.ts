@@ -6,17 +6,23 @@ import {
 	Uint8ArrayReader,
 } from "@zip.js/zip.js/lib/zip-core-native.js";
 import { backup, restore } from "../src/backup";
-import { assets, works, rows } from "../src/store";
+import { copyWork } from "../src/copy-work";
+import { assets, works, rows, sizes, openWork } from "../src/store";
 import { create, id, blank } from "../src/domain";
 
 afterEach(async () => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
-	await Promise.all([works.clear(), rows.clear(), assets.clear()]);
+	await Promise.all([
+		works.clear(),
+		rows.clear(),
+		assets.clear(),
+		sizes.clear(),
+	]);
 });
 const snapshot = () =>
 	Promise.all([works.toArray(), rows.toArray(), assets.toArray()]);
-it("全作品の原文、元画像、カテゴリ、プリセット、編集位置と参照を保持し、元作品は不変", async () => {
+async function fixture() {
 	vi.stubGlobal(
 		"Image",
 		class {
@@ -73,6 +79,10 @@ it("全作品の原文、元画像、カテゴリ、プリセット、編集位�
 	await works.bulkAdd([w, other]);
 	await rows.add(b);
 	await assets.add(asset);
+	return { w, b, image, asset };
+}
+it("全作品の原文、元画像、カテゴリ、プリセット、編集位置と参照を保持し、元作品は不変", async () => {
+	const { w, b, image, asset } = await fixture();
 	const original = await snapshot();
 	const zip = await backup();
 	const added = await restore(zip);
@@ -270,4 +280,121 @@ it("元画像を読み取れない場合や画像寸法が異なる場合は書�
 	);
 	await expect(restore(file)).rejects.toThrow("元画像");
 	expect(await snapshot()).toEqual(original);
+});
+
+it.each([false, true])(
+	"AT-WC03 IDと素材の独立性、装飾・別名・カテゴリとZIP往復（素材のみ %s）",
+	async (materials) => {
+		const { w, b, asset } = await fixture();
+		const second = { id: id(), workId: w.id, sortOrder: 1, name: "第二章" };
+		w.chapters.push(second);
+		await works.put(w);
+		const ending = blank(w.id, second.id, "《《終》》");
+		await rows.add(ending);
+		const source = await openWork(w.id, () => {});
+		source.copied = w.faces[0].id;
+		source.setManuscript("未確定");
+		const progress = vi.fn();
+		const next = await copyWork(w.id, w.title, materials, progress);
+		expect(progress.mock.calls).toEqual([
+			[0, 1],
+			[1, 1],
+		]);
+		const session = await openWork(next.id, () => {});
+		expect(session.copied).toBeUndefined();
+		expect(session.manuscript).toBe("");
+		expect(session.past).toEqual([]);
+		expect(session.future).toEqual([]);
+		expect(next.position).toBeUndefined();
+		expect(next.show).toBe(false);
+		expect(next.title).toBe(w.title);
+		const ids = (work: typeof w) =>
+			[
+				work,
+				...work.chapters,
+				...work.categories,
+				...work.people,
+				...work.faces,
+				...work.images,
+				...work.presets,
+			].map((x) => x.id);
+		const all = [
+			...ids(w),
+			b.id,
+			ending.id,
+			...ids(next),
+			...session.all.map((x) => x.id),
+		];
+		expect(new Set(all).size).toBe(all.length);
+		expect(next.people[0]).toMatchObject({
+			standard: "花",
+			aliases: ["？"],
+			category: next.categories[0].id,
+			workId: next.id,
+		});
+		expect(next.faces[0]).toMatchObject({
+			image: next.images[0].id,
+			person: next.people[0].id,
+			category: next.categories[1].id,
+		});
+		expect(next.presets[0].slots).toEqual([
+			{ ...w.presets[0].slots[0], category: next.categories[1].id },
+		]);
+		expect(next.chapters.map((c) => c.name)).toEqual(
+			materials ? ["無題の章"] : ["無題の章", "第二章"],
+		);
+		expect(session.all.map((x) => x.rawText)).toEqual(
+			materials ? [] : [b.rawText, ending.rawText],
+		);
+		if (!materials) {
+			expect(session.all[0].dialogue).toEqual({
+				person: next.people[0].id,
+				face: next.faces[0].id,
+				name: "？",
+			});
+			expect(session.all.map((x) => x.chapter)).toEqual(
+				next.chapters.map((c) => c.id),
+			);
+		}
+		expect(await assets.get(next.images[0].id)).toEqual({
+			...asset,
+			id: next.images[0].id,
+			workId: next.id,
+		});
+		expect(await sizes.get(next.id)).toMatchObject({
+			imageBytes: 3,
+			revision: 0,
+		});
+		const [roundtrip] = await restore(await backup(next.id));
+		const reopened = await openWork(roundtrip.id, () => {});
+		expect(reopened.all.map((x) => x.rawText)).toEqual(
+			session.all.map((x) => x.rawText),
+		);
+		expect(roundtrip.faces[0].image).toBe(roundtrip.images[0].id);
+		await session.deleteImage(next.images[0].id);
+		expect(await assets.get(next.images[0].id)).toBeUndefined();
+		expect(await works.get(w.id)).toEqual(w);
+		expect(await rows.get(b.id)).toEqual(b);
+		expect(await assets.get(asset.id)).toEqual(asset);
+	},
+);
+it("AT-WC04 画像追加後の容量不足で新規レコードを全て取り消す", async () => {
+	const { w } = await fixture();
+	const original = await snapshot();
+	const failure = new DOMException("quota", "QuotaExceededError");
+	vi.spyOn(sizes, "add").mockRejectedValueOnce(failure);
+	await expect(copyWork(w.id, "複製", false)).rejects.toThrow("空き容量が不足");
+	expect(await snapshot()).toEqual(original);
+	expect(await sizes.count()).toBe(0);
+});
+it("AT-WC04 ZIPの単作品JSON上限を超える原文をコピーできる", async () => {
+	const w = create("長編");
+	await works.add(w);
+	const text = "文".repeat(2800000);
+	await rows.add(blank(w.id, w.chapters[0].id, text));
+	const next = await copyWork(w.id, "新作", false);
+	expect((await sizes.get(next.id))?.json).toBeGreaterThan(8 * 1024 * 1024);
+	expect(
+		(await rows.where("workId").equals(next.id).first())?.rawText === text,
+	).toBe(true);
 });

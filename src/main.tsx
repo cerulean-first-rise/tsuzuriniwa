@@ -1,3 +1,4 @@
+import { CopyDialog } from "./copy-dialog";
 import { Meter, useCapacity } from "./capacity-view";
 import { BackupPanel } from "./backup-panel";
 import { useEffect, useReducer, useState } from "react";
@@ -10,6 +11,8 @@ import { Library } from "./faces";
 function App() {
 	const [, render] = useReducer((n) => n + 1, 0);
 	const [s, set] = useState<Session>();
+	const [source, copy] = useState<Work>();
+	const [created, highlight] = useState<string>();
 	const [items, itemsSet] = useState<Work[]>();
 	const cache = useCapacity(s ? undefined : items);
 	const [title, type] = useState("");
@@ -31,6 +34,7 @@ function App() {
 	}
 	function home() {
 		return request(async () => {
+			highlight(undefined);
 			itemsSet(await list());
 			set(undefined);
 			go("章一覧");
@@ -87,6 +91,23 @@ function App() {
 						<h1>作品棚</h1>
 						<span>{items?.length ?? 0} 作品</span>
 					</div>
+					{source && (
+						<CopyDialog
+							source={source}
+							close={(result) => {
+								copy(undefined);
+								if (result) {
+									itemsSet((prev) => [result, ...(prev ?? [])]);
+									highlight(result.id);
+									requestAnimationFrame(() =>
+										document
+											.getElementById(`work-${result.id}`)
+											?.scrollIntoView({ block: "center" }),
+									);
+								}
+							}}
+						/>
+					)}
 					{items && (
 						<fieldset disabled={loading}>
 							<form
@@ -122,7 +143,10 @@ function App() {
 								add={(added) => itemsSet([...added, ...items])}
 							/>
 							{items.map((w) => (
-								<article className="card book" key={w.id}>
+								<article className="card book" key={w.id} id={`work-${w.id}`}>
+									{created === w.id && (
+										<strong role="status">コピーを作成しました</strong>
+									)}
 									<button
 										type="button"
 										className="link"
@@ -151,6 +175,16 @@ function App() {
 										onClick={() => request(() => enter(w.id, true))}
 									>
 										続きから編集
+									</button>
+									<button
+										type="button"
+										className="wide"
+										onClick={() => {
+											highlight(undefined);
+											copy(w);
+										}}
+									>
+										作品をコピー
 									</button>
 								</article>
 							))}

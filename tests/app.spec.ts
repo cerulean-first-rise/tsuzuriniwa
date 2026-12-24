@@ -2217,3 +2217,57 @@ test("AT-PERF03 同じ元画像の2表情を同時表示し、別のマスを正
 	await expect(faces.first()).toHaveJSProperty("width", 144);
 	await expect(p.locator("body")).toHaveAttribute("data-decodes", "2");
 });
+
+test("AT-WC05 コピー先の顔グラ変更と原本の独立性、容量失敗後の再試行", async ({
+	page: p,
+}) => {
+	test.setTimeout(120000);
+	const { create, people, tap, face, paste, btn } = ui(p);
+	await create();
+	await people();
+	await p.getByRole("button", { name: /無題の章/ }).click();
+	await paste("「｜花《はな》」");
+	await p.locator("article .link").click();
+	await face("通常");
+	await tap("顔グラをコピー");
+	await tap("‹ 章一覧");
+	await tap("‹ 作品棚");
+	await tap("作品をコピー");
+	await p.evaluate(() => {
+		const add = IDBObjectStore.prototype.add;
+		IDBObjectStore.prototype.add = function (...args) {
+			if (this.name === "capacity") {
+				IDBObjectStore.prototype.add = add;
+				throw new DOMException("quota", "QuotaExceededError");
+			}
+			return add.apply(this, args);
+		};
+	});
+	await tap("コピーを作成");
+	await expect(p.getByRole("alert")).toContainText("空き容量");
+	await expect(p.locator(".book")).toHaveCount(1);
+	await tap("コピーを作成");
+	await expect(p.locator(".book")).toHaveCount(2);
+	await tap("続きから編集");
+	await expect(btn("貼り付け")).toHaveCount(0);
+	await tap("顔グラ変更");
+	await tap("笑顔");
+	await tap("完了");
+	await expect(p.locator("article .portrait")).toHaveAttribute("title", "笑顔");
+	await tap("‹ 章一覧");
+	await tap("‹ 作品棚");
+	await p.reload();
+	await expect(p.locator(".book")).toHaveCount(2);
+	for (const [i, expected] of ["笑顔", "通常"].entries()) {
+		await p.locator(".book").nth(i).getByText("続きから編集").click();
+		await expect(p.locator("article .portrait")).toHaveAttribute(
+			"title",
+			expected,
+		);
+		await expect(p.getByLabel("本文", { exact: true })).toHaveValue(
+			"「｜花《はな》」",
+		);
+		await tap("‹ 章一覧");
+		await tap("‹ 作品棚");
+	}
+});
