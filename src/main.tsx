@@ -1,3 +1,4 @@
+import { Meter, useCapacity } from "./capacity-view";
 import { BackupPanel } from "./backup-panel";
 import { useEffect, useReducer, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -10,6 +11,7 @@ function App() {
 	const [, render] = useReducer((n) => n + 1, 0);
 	const [s, set] = useState<Session>();
 	const [items, itemsSet] = useState<Work[]>();
+	const cache = useCapacity(s ? undefined : items);
 	const [title, type] = useState("");
 	const [error, fail] = useState("");
 	const [loading, wait] = useState(false);
@@ -113,6 +115,7 @@ function App() {
 									＋ 作品を作成
 								</button>
 							</form>
+							{!!items.length && <Meter items={items} cache={cache} />}
 							<BackupPanel
 								items={items}
 								wait={wait}
@@ -137,6 +140,7 @@ function App() {
 									>
 										続きから編集
 									</button>
+									<Meter items={items} cache={cache} work={w} />
 								</article>
 							))}
 							{!items.length && (

@@ -1,3 +1,4 @@
+import { type Capacity, measure, blockBytes } from "./capacity";
 import Dexie from "dexie";
 import {
 	type Block,
@@ -19,12 +20,58 @@ db.version(2)
 				w.presets ??= [];
 			}),
 	);
+db.version(3).stores({ capacity: "id" });
+export const sizes = db.table<Capacity, string>("capacity");
 export const works = db.table<Work, string>("works"),
 	rows = db.table<Block, string>("blocks");
 export const assets = db.table<
 	{ id: string; workId: string; bytes: ArrayBuffer; mime: string },
 	string
 >("assets");
+// Repair missing or stale cache entries only. Stream legacy images one at a time.
+export async function recalculate(id: string) {
+	return db.transaction("rw", works, rows, assets, sizes, async () => {
+		const work = await works.get(id);
+		ensure(work);
+		const originals: Capacity["originals"] = [];
+		for (const meta of work.images) {
+			const asset = await assets.get(meta.id);
+			ensure(asset?.workId === work.id, "元画像を確認できません");
+			originals.push({
+				id: meta.id,
+				size: asset.bytes.byteLength,
+				mime: asset.mime,
+			});
+		}
+		let bytes = 0,
+			count = 0;
+		await rows
+			.where("workId")
+			.equals(id)
+			.each((b) => {
+				bytes += blockBytes([b]);
+				count++;
+			});
+		const result = measure(work, count, bytes, originals);
+		await sizes.put(result);
+		return result;
+	});
+}
+export async function capacities(items: Work[]) {
+	const cached = await sizes.bulkGet(items.map((w) => w.id));
+	const result = new Map<string, Capacity>();
+	for (const [i, w] of items.entries()) {
+		const c = cached[i];
+		if (c && c.revision === w.revision) result.set(w.id, c);
+		else
+			try {
+				result.set(w.id, await recalculate(w.id));
+			} catch {
+				// Missing originals or insufficient space must not prevent opening a work.
+			}
+	}
+	return result;
+}
 export const list = () =>
 	works
 		.orderBy(":id")
@@ -57,7 +104,10 @@ export async function openWork(key: string, render: () => void) {
 }
 export async function addWork(w: Work) {
 	validate(w, []);
-	await works.add(w);
+	await db.transaction("rw", works, sizes, async () => {
+		await works.add(w);
+		await sizes.put(measure(w, 0, 0, []));
+	});
 }
 export class Session {
 	copied?: string;
@@ -135,7 +185,7 @@ export class Session {
 			revision: w.revision + 1,
 			updated: content ? Date.now() : w.updated,
 		};
-		await db.transaction("rw", works, rows, assets, async () => {
+		await db.transaction("rw", works, rows, assets, sizes, async () => {
 			const old = await works.get(w.id);
 			ensure(
 				old && old.revision === w.revision && old.id === w.id,
@@ -161,6 +211,17 @@ export class Session {
 			if (remove.length) await rows.bulkDelete(remove.map((x) => x.id));
 			if (put.length) await rows.bulkAdd(put);
 			await works.put(next);
+			const cache = await sizes.get(w.id);
+			if (cache?.revision === w.revision) {
+				if (blob)
+					cache.originals.push({
+						id: w.images[w.images.length - 1].id,
+						size: blob.size,
+						mime: blob.type,
+					});
+				const changed = cache.blockBytes - blockBytes(remove) + blockBytes(put);
+				await sizes.put(measure(next, all.length, changed, cache.originals));
+			}
 		});
 		this.work = next;
 		this.all = all;

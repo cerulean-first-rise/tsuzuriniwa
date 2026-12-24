@@ -1,3 +1,4 @@
+import { measure, blockBytes, limits, dataPath, imagePath } from "./capacity";
 import {
 	BlobReader,
 	BlobWriter,
@@ -16,23 +17,20 @@ import {
 	type Payload,
 } from "./archive-data";
 import { ensure } from "./domain";
-import { db, works, rows, assets, order } from "./store";
+import { db, works, rows, assets, order, sizes } from "./store";
 
 type Asset = Parameters<typeof assets.add>[0];
-const MB = 1024 * 1024,
-	limit = 64 * MB;
+const limit = limits.zip;
 const large =
 	"容量上限を超えています。作品ごとに分けるか、画像や原稿のサイズを確認してください";
 const unsupported = "このバックアップのバージョンには対応していません";
 const imageError = "元画像が破損しているか、画像サイズが一致しません";
 const invalid = "ZIPが破損しているか、綴り庭のバックアップ形式と一致しません";
-const dataPath = (id: string) => `works/${id}/data.json`;
-const imagePath = (work: string, id: string) =>
-	`works/${work}/assets/${id}.bin`;
 const encode = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
 async function verifyImage(a: Asset, meta: Payload["work"]["images"][number]) {
 	ensure(
-		a.bytes.byteLength <= 16 * MB && meta.width * meta.height <= 24000000,
+		a.bytes.byteLength <= limits.image &&
+			meta.width * meta.height <= limits.pixels,
 		large,
 	);
 	const url = URL.createObjectURL(new Blob([a.bytes], { type: a.mime }));
@@ -61,7 +59,7 @@ export async function backup(key = "") {
 		jsonSize = 0;
 	const append = (path: string, bytes: Uint8Array) => {
 		size += bytes.length;
-		ensure(size <= limit && files.size < 2000, large);
+		ensure(size <= limit && files.size < limits.files, large);
 		files.set(path, bytes);
 	};
 	const originals = await db.transaction("r", works, rows, assets, async () => {
@@ -79,7 +77,7 @@ export async function backup(key = "") {
 			);
 			const bytes = encode(payload);
 			jsonSize += bytes.length;
-			ensure(bytes.length <= 8 * MB && jsonSize <= 16 * MB, large);
+			ensure(bytes.length <= limits.json && jsonSize <= limits.combined, large);
 			const path = dataPath(w.id);
 			append(path, bytes);
 			const entries = [];
@@ -99,7 +97,7 @@ export async function backup(key = "") {
 		return images;
 	});
 	const index = encode(manifest);
-	ensure(index.length <= MB, large);
+	ensure(index.length <= limits.index, large);
 	ensure(manifestSchema.safeParse(manifest).success, invalid);
 	append("manifest.json", index);
 	for (const { asset, meta } of originals) await verifyImage(asset, meta);
@@ -129,7 +127,10 @@ async function unpack(file: Blob) {
 			end.getUint32(16, true) + end.getUint32(12, true) === file.size - 22,
 		invalid,
 	);
-	ensure(count <= 2000 && end.getUint32(12, true) <= MB, large);
+	ensure(
+		count <= limits.files && end.getUint32(12, true) <= limits.index,
+		large,
+	);
 	const reader = new ZipReader(new BlobReader(file), {
 		useWebWorkers: false,
 		checkCrc32: true,
@@ -169,12 +170,12 @@ async function unpack(file: Blob) {
 		async function json(path: string, max: number) {
 			const bytes = await take(path, max);
 			if (path !== "manifest.json") jsonSize += bytes.length;
-			ensure(jsonSize <= 16 * MB, large);
+			ensure(jsonSize <= limits.combined, large);
 			return JSON.parse(
 				new TextDecoder("utf-8", { fatal: true }).decode(bytes),
 			);
 		}
-		const raw = await json("manifest.json", MB);
+		const raw = await json("manifest.json", limits.index);
 		ensure(typeof raw?.formatVersion === "number", invalid);
 		ensure(raw.formatVersion === version, unsupported);
 		const parsed = manifestSchema.safeParse(raw);
@@ -184,7 +185,7 @@ async function unpack(file: Blob) {
 			images: Asset[] = [];
 		for (const item of parsed.data.works) {
 			ensure(item.path === dataPath(item.id), invalid);
-			const payload = checked(await json(item.path, 8 * MB), keys);
+			const payload = checked(await json(item.path, limits.json), keys);
 			const w = payload.work;
 			ensure(
 				w.id === item.id && item.assets.length === w.images.length,
@@ -194,7 +195,7 @@ async function unpack(file: Blob) {
 			for (const [i, meta] of w.images.entries()) {
 				const a = item.assets[i];
 				ensure(a.id === meta.id && a.path === imagePath(w.id, a.id), invalid);
-				const bytes = await take(a.path, 16 * MB);
+				const bytes = await take(a.path, limits.image);
 				const asset = {
 					id: a.id,
 					workId: w.id,
@@ -226,10 +227,29 @@ export async function restore(file: Blob) {
 	});
 	const added = payloads.map((p) => p.work);
 	try {
-		await db.transaction("rw", works, rows, assets, async () => {
+		const originals = new Map(
+			images.map((a) => [
+				a.id,
+				{ id: a.id, mime: a.mime, size: a.bytes.byteLength },
+			]),
+		);
+		const cache = payloads.map(({ work, blocks }) =>
+			measure(
+				work,
+				blocks.length,
+				blockBytes(blocks),
+				work.images.map((image) => {
+					const info = originals.get(image.id);
+					ensure(info);
+					return info;
+				}),
+			),
+		);
+		await db.transaction("rw", works, rows, assets, sizes, async () => {
 			await works.bulkAdd(added);
 			await rows.bulkAdd(payloads.flatMap((p) => p.blocks));
 			await assets.bulkAdd(images);
+			await sizes.bulkPut(cache);
 		});
 	} catch {
 		throw Error("保存に失敗しました。端末の空き容量を確認してください");

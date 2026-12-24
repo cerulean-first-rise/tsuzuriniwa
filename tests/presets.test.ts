@@ -44,7 +44,7 @@ test("AT-FP05 v1から既存作品・ブロック・割当・元画像を維持�
 	expect(s.work).toEqual({ ...w, presets });
 	expect(s.all).toEqual([b]);
 	expect(await assets.get("i")).toEqual(file);
-	expect(db.verno).toBe(2);
+	expect(db.verno).toBe(3);
 });
 test("AT-FP06 端数のある3列2行、未使用マス、範囲・重複・所属の検証", () => {
 	const w = create("試験"),
