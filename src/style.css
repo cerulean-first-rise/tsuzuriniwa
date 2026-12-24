@@ -556,3 +556,22 @@ article {
 .book > small:not(.book-meta) {
  margin: 12px 0;
 }
+
+.block-actions,
+.block-moves {
+	display: grid;
+	gap: 8px;
+}
+.block-actions {
+	margin: 10px 0 14px;
+}
+.block-moves {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	margin-block: 6px;
+}
+.block-actions button {
+	margin: 0;
+}
+.block-actions .danger {
+	margin-top: 6px;
+}

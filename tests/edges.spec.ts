@@ -147,7 +147,7 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 	await p.locator("article .link").first().click();
 	await fill("表示名", "その後");
 	await p.locator("summary").click();
-	await tap("下へ");
+	await tap("下へ移動");
 	await expect(p.getByLabel("表示名")).toHaveValue("その後");
 	await tap("‹ 章一覧");
 	await tap("人物・顔グラ管理");

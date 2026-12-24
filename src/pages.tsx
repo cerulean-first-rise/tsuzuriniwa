@@ -525,77 +525,85 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 									</div>
 									<details>
 										<summary>挿入・移動・結合・削除</summary>
-										<button
-											className="primary"
-											type="button"
-											onClick={() =>
-												s.run(() => {
-													show(i + 1);
-													jump("insert", true);
-												})
-											}
-										>
-											直後に原稿挿入
-										</button>
-										<button
-											className="primary"
-											type="button"
-											onClick={() => addBlank(i + 1)}
-										>
-											空ブロック追加
-										</button>
-										<button
-											className="primary"
-											type="button"
-											disabled={!i}
-											onClick={() => move(-1)}
-										>
-											上へ
-										</button>
-										<button
-											className="primary"
-											type="button"
-											disabled={i === blocks.length - 1}
-											onClick={() => move(1)}
-										>
-											下へ
-										</button>
-										{!!i && (
+										<div className="block-actions">
 											<button
 												className="primary"
 												type="button"
-												onClick={() => {
-													const prev = blocks[i - 1];
-													if (
-														(prev.kind !== b.kind ||
-															JSON.stringify(prev.dialogue) !==
-																JSON.stringify(d)) &&
-														!confirm(
-															"前のブロックの種別・顔グラ・表示名を残して結合しますか？",
-														)
-													)
-														return;
-													change((list) => {
-														list.splice(i - 1, 2, merge(list[i - 1], list[i]));
-														return i - 1;
-													});
-												}}
+												onClick={() =>
+													s.run(() => {
+														show(i + 1);
+														jump("insert", true);
+													})
+												}
 											>
-												前と結合
+												下に原稿を挿入
 											</button>
-										)}
-										<button
-											type="button"
-											className="danger"
-											onClick={() =>
-												change((list) => {
-													list.splice(i, 1);
-													return Math.max(0, Math.min(i, list.length - 1));
-												}, false)
-											}
-										>
-											削除
-										</button>
+											<button
+												className="primary"
+												type="button"
+												onClick={() => addBlank(i + 1)}
+											>
+												下に空ブロックを追加
+											</button>
+											<div className="block-moves">
+												<button
+													className="primary"
+													type="button"
+													disabled={!i}
+													onClick={() => move(-1)}
+												>
+													上へ移動
+												</button>
+												<button
+													className="primary"
+													type="button"
+													disabled={i === blocks.length - 1}
+													onClick={() => move(1)}
+												>
+													下へ移動
+												</button>
+											</div>
+											{!!i && (
+												<button
+													className="primary"
+													type="button"
+													onClick={() => {
+														const prev = blocks[i - 1];
+														if (
+															(prev.kind !== b.kind ||
+																JSON.stringify(prev.dialogue) !==
+																	JSON.stringify(d)) &&
+															!confirm(
+																"上のブロックの種別・顔グラ・表示名を残して結合しますか？",
+															)
+														)
+															return;
+														change((list) => {
+															list.splice(
+																i - 1,
+																2,
+																merge(list[i - 1], list[i]),
+															);
+															return i - 1;
+														});
+													}}
+												>
+													上のブロックと結合
+												</button>
+											)}
+											<button
+												type="button"
+												className="danger"
+												onClick={() =>
+													change((list) => {
+														list.splice(i, 1);
+														return Math.max(0, Math.min(i, list.length - 1));
+													}, false)
+												}
+											>
+												削除
+											</button>
+										</div>
 									</details>
 									<button
 										type="button"

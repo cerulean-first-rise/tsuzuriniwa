@@ -129,7 +129,7 @@ test("AT-E01 制作、前章の名前、読者、復帰、別作品", async ({ p
 	await expect(p.getByLabel("本文")).toHaveValue(`《《旅路》》${F2}`);
 	await cards.first().locator(".link").click();
 	await p.locator("summary").click();
-	await tap("下へ");
+	await tap("下へ移動");
 	await tap("削除");
 	await tap("元に戻す");
 	await expect(p.getByLabel("表示名")).toHaveValue("？？？");
@@ -278,11 +278,11 @@ test("AT-B/U/S 分割、挿入、失敗の巻き戻し、連続履歴", async ({
 	await expect(cards.nth(1)).toContainText("後半");
 	await cards.nth(1).locator(".link").click();
 	await p.locator("summary").click();
-	await tap("前と結合");
+	await tap("上のブロックと結合");
 	await expect(area).toHaveValue("前半\n後半");
-	if (!(await btn("直後に原稿挿入").isVisible()))
+	if (!(await btn("下に原稿を挿入").isVisible()))
 		await p.locator("summary").click();
-	await tap("直後に原稿挿入");
+	await tap("下に原稿を挿入");
 	const raw = "ひとつめ\n\n ふたつめ  \n";
 	await fill("原稿", raw);
 	await tap("ブロック化");
@@ -594,17 +594,39 @@ test("AT-B/T 文字境界、重複、選択、種別、結合の確認", async (
 	await expect(cards.locator("small")).toHaveText(["1 未設定", "2 未設定"]);
 	await cards.first().locator(".link").click();
 	await p.locator("summary").click();
-	await expect(btn("前と結合")).toHaveCount(0);
-	await expect(btn("上へ")).toBeDisabled();
+	await expect(btn("上のブロックと結合")).toHaveCount(0);
+	await expect(btn("上へ移動")).toBeDisabled();
 	await cards.last().locator(".link").click();
 	await tap("地の文");
 	await p.locator("summary").click();
-	await expect(btn("下へ")).toBeDisabled();
+	await expect(btn("下へ移動")).toBeDisabled();
+	await expect(p.locator(".block-actions button")).toHaveText([
+		"下に原稿を挿入",
+		"下に空ブロックを追加",
+		"上へ移動",
+		"下へ移動",
+		"上のブロックと結合",
+		"削除",
+	]);
+	const [up, down] = await p
+		.locator(".block-moves button")
+		.evaluateAll((nodes) =>
+			nodes.map((n) => n.getBoundingClientRect().toJSON()),
+		);
+	expect(up.y).toBe(down.y);
+	expect(up.right).toBeLessThan(down.left);
+	expect(
+		await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+	).toBe(true);
+	const dialog = p.waitForEvent("dialog");
 	p.once("dialog", (d) => d.dismiss());
-	await tap("前と結合");
+	await tap("上のブロックと結合");
+	expect((await dialog).message()).toBe(
+		"上のブロックの種別・顔グラ・表示名を残して結合しますか？",
+	);
 	await expect(cards).toHaveCount(2);
 	p.once("dialog", (d) => d.accept());
-	await tap("前と結合");
+	await tap("上のブロックと結合");
 	await expect(cards).toHaveCount(1);
 	await expect(area).toHaveValue("｜雨《あめ》が降る\n🌙か\u3099");
 	await tap("元に戻す");
@@ -778,7 +800,7 @@ test("AT-A06/B07/B28/S05/T14/T15 未登録・空追加とスクロール、絵�
 	await expect(p.getByText("人物がありません")).toBeVisible();
 	await tap("キャンセル");
 	await p.locator("summary").click();
-	await p.locator("details").getByText("空ブロック追加").click();
+	await p.locator("details").getByText("下に空ブロックを追加").click();
 	const area = p.getByLabel("本文");
 	await expect(area).toBeFocused();
 	await expect(area).toHaveValue("");
@@ -1392,7 +1414,7 @@ test("AT-UI01 操作・選択・開閉・無効・危険の視覚的な区別", 
 	await expect(btn("改行分割")).toHaveCSS("background-color", action);
 	await p.locator("summary").tap();
 	await expect(btn("削除")).toHaveCSS("border-top-color", red);
-	await expect(btn("上へ")).toHaveCSS("background-color", gray);
+	await expect(btn("上へ移動")).toHaveCSS("background-color", gray);
 	await tap("読者画面");
 	await expect(btn("‹ 編集に戻る")).toHaveCSS("background-color", white);
 	await expect(btn("次へ")).toHaveCSS("background-color", gray);
