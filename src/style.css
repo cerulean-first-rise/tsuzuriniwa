@@ -42,9 +42,10 @@ fieldset {
 	border: none;
 }
 main {
+	--page-padding: 16px;
 	max-width: 680px;
 	margin: auto;
-	padding: env(safe-area-inset-top) 16px
+	padding: env(safe-area-inset-top) var(--page-padding)
 		calc(64px + env(safe-area-inset-bottom));
 }
 h1,
@@ -590,10 +591,18 @@ article {
 html:has(.reading) {
 	scrollbar-gutter: stable;
 }
+main:has(article[data-kind]) {
+	--card-edge: 6px;
+	--controls-inset: calc(var(--page-padding) - var(--card-edge));
+	padding-inline: var(--card-edge);
+}
+main:has(article[data-kind]) > :not(fieldset),
+main > fieldset:has(article[data-kind]) > :not(:has(> article)) {
+	margin-inline: var(--controls-inset);
+}
 article.card[data-kind] {
-	--card-bleed: 10px;
-	margin-inline: calc(-1 * var(--card-bleed));
-	padding-inline: calc(var(--reading-inset) + var(--card-bleed) - 1px);
+	--card-padding: calc(var(--reading-inset) + var(--controls-inset) - 1px);
+	padding-inline: var(--card-padding);
 }
 article[data-kind]:not(.selected) {
 	padding-bottom: 0;
@@ -624,15 +633,25 @@ article[data-kind] > button.link {
 	white-space: pre-wrap;
 	text-align: left;
 }
+/* Reserve space for the editor frame outside the shared text measure. */
+article.card[data-kind].selected {
+	--field-inset: 6px;
+	padding-inline: calc(var(--card-padding) - var(--field-inset));
+}
+article.selected > fieldset > :not(.reading),
+article[data-kind].selected > .kind-heading {
+	margin-inline: var(--field-inset);
+	max-width: calc(100% - 2 * var(--field-inset));
+}
+.reading:has(textarea) .name {
+	padding-inline: var(--field-inset);
+	margin-bottom: 8px;
+}
 .reading textarea.text {
 	appearance: none;
-	padding: 0;
+	padding: 6px calc(var(--field-inset) - 1px);
 	margin: 0;
-	border: none;
-	border-radius: 4px;
-	box-shadow: 0 0 0 4px white, 0 0 0 5px #a3b5ad;
+	border: 1px solid #a3b5ad;
+	border-radius: 8px;
 	scrollbar-width: none;
-}
-.reading textarea.text:focus-visible {
-	outline-offset: 4px;
 }

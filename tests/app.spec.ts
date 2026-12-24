@@ -1602,11 +1602,32 @@ async function readingLayout(p: Page, selector: string) {
 		if (!body) throw Error("本文なし");
 		const style = getComputedStyle(body);
 		const container = getComputedStyle(root);
-		const rect = body.getBoundingClientRect();
+		const box = body.getBoundingClientRect();
+		const inset =
+			parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
+		const rect = {
+			left: box.left + inset,
+			right: box.right - inset,
+			width: box.width - 2 * inset,
+		};
 		const portrait = root.querySelector(".portrait")?.getBoundingClientRect();
 		const name = root.querySelector(".name");
 		const lines: string[] = [];
 		if (body instanceof HTMLTextAreaElement) {
+			const card = root.closest("article")?.getBoundingClientRect();
+			if (!card) throw Error("編集カードなし");
+			const bounds = root.getBoundingClientRect();
+			if (name && box.top - name.getBoundingClientRect().bottom < 8)
+				throw Error("表示名と入力枠の間隔不足");
+			if (
+				box.right > bounds.right ||
+				box.left < bounds.left ||
+				(portrait && box.left - portrait.right < 12) ||
+				(portrait?.left ?? box.left) - card.left !== card.right - box.right ||
+				root.scrollWidth > root.clientWidth ||
+				style.paddingLeft !== style.paddingRight
+			)
+				throw Error("編集欄の余白または幅が不正");
 			const form = document.createElement("form");
 			const copy = body.cloneNode() as HTMLTextAreaElement;
 			copy.name = "sample";
@@ -1653,10 +1674,9 @@ async function readingLayout(p: Page, selector: string) {
 			right:
 				(root.closest("main")?.getBoundingClientRect().right ?? 0) - rect.right,
 			portrait: portrait?.width,
-			gap: portrait && rect.left - portrait.right,
+			gap: portrait && box.left - portrait.right,
 			name: name?.textContent,
-			nameLeft: name?.getBoundingClientRect().left,
-			offset: rect.top - root.getBoundingClientRect().top,
+			nameLeft: name && name.getBoundingClientRect().left + inset,
 			font: style.fontFamily,
 			size: style.fontSize,
 			leading: style.lineHeight,
@@ -1681,6 +1701,7 @@ test("AT-UI04 本文の行頭・実効幅・顔グラ・表示名を4画面で�
 		"明日の空は、きっと晴れるだろう。（彼女はそう言った。）\n\n　" +
 		"ABC123456789".repeat(6);
 	const cases = [
+		{ kind: "未設定", raw: text, hasFace: false, show: true },
 		{ kind: "地の文", raw: text, hasFace: false, show: true },
 		{ kind: "会話", raw: `「${text}」`, hasFace: false, show: true },
 		{ kind: "会話", raw: `「${text}」`, hasFace: true, show: true },
@@ -1694,14 +1715,14 @@ test("AT-UI04 本文の行頭・実効幅・顔グラ・表示名を4画面で�
 	];
 	await tap("空ブロック追加");
 	for (const [i, c] of cases.entries()) {
-		if (i === 3) {
+		if (i === 4) {
 			await tap("‹ 章一覧");
 			await p.getByRole("checkbox").click();
 			await chapter.click();
 			await p.locator("article .link").click();
 		}
-		if (i < 2) await tap(c.kind);
-		if (i === 2) await face("通常");
+		if (i < 3) await tap(c.kind);
+		if (i === 3) await face("通常");
 		await fill("本文", c.raw);
 		await expect(p.getByRole("status")).toHaveText("保存済み");
 		const widths = [320, 375, 430];
@@ -1732,7 +1753,7 @@ test("AT-UI04 本文の行頭・実効幅・顔グラ・表示名を4画面で�
 		const scroll = await measure(".paper button .reading");
 		expect(list).toEqual(page);
 		expect(scroll).toEqual(page);
-		if (i === 4) {
+		if (i === 5) {
 			await expect(p.locator(".paper rt")).toHaveText("つきかげ");
 			await expect(p.locator(".paper .dots")).toHaveText("満月");
 			expect(edit.map((x) => ({ ...x, lines: [] }))).toEqual(
