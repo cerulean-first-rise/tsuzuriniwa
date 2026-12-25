@@ -129,9 +129,7 @@ export function ChapterGrip({
 						if (menu) menu.open = true;
 					}
 				}}
-			>
-				⠿
-			</button>
+			/>
 			{target !== undefined && (
 				<div className="chapter-drop">
 					移動先 {target + 1} / {chapters.length}　「{chapter.name}」

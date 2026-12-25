@@ -89,6 +89,7 @@ export function Removal({
 }
 
 export function ChapterMenu({
+	rename,
 	s,
 	index,
 	count,
@@ -98,6 +99,7 @@ export function ChapterMenu({
 	index: number;
 	count: number;
 	locked: boolean;
+	rename: () => void;
 }) {
 	const ref = useRef<HTMLDetailsElement>(null);
 	const chapters = s.work.chapters,
@@ -125,6 +127,16 @@ export function ChapterMenu({
 	return (
 		<details className="chapter-menu" ref={ref}>
 			<summary>章の管理</summary>
+			<button
+				type="button"
+				className="wide"
+				onClick={() => {
+					if (ref.current) ref.current.open = false;
+					rename();
+				}}
+			>
+				改名
+			</button>
 			<div className="block-moves">
 				{[-1, 1].map((delta) => (
 					<button

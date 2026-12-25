@@ -237,3 +237,75 @@ test("AT-M10 章分割の確認、取消、タイトルと再開", async ({ page
 	await expect(p.locator("article")).toHaveCount(1);
 	await expect(p.locator("article .text")).toHaveText("B");
 });
+
+test("AT-W05 320pxの長い章名、改名、グリップと編集領域の分離", async ({
+	page: p,
+	browserName,
+}) => {
+	await p.setViewportSize({ width: 320, height: 640 });
+	const { chapters, tap, btn } = controls(p);
+	const title = `夜明けの駅で待ち合わせる二人の物語${"Chapter".repeat(12)}`;
+	const card = chapters.first(),
+		link = card.locator(".link"),
+		grip = card.locator(".chapter-grip"),
+		summary = card.locator("summary");
+	await expect(btn("改名")).toHaveCount(0);
+	await summary.tap();
+	await expect(btn("改名")).toBeVisible();
+	await summary.tap();
+	await expect(btn("改名")).toHaveCount(0);
+	await summary.tap();
+	await btn("改名").tap();
+	await p.getByLabel("章タイトル").fill(title);
+	await tap("名前を保存");
+	await expect(link.locator("b")).toHaveText(title);
+	await p.getByLabel("章タイトル").fill("続章");
+	await tap("章を作成");
+	await expect(grip).toBeEnabled();
+	await p.evaluate(() => window.scrollTo(0, 0));
+	for (const el of [link, grip]) {
+		await expect(el).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+		await expect(el).toHaveCSS("border-left-width", "0px");
+	}
+	const [handle, name, count, arrow] = await Promise.all(
+		[
+			grip,
+			link.locator("b"),
+			link.locator("small"),
+			link.locator(".book-arrow"),
+		].map((l) => l.evaluate((el) => el.getBoundingClientRect().toJSON())),
+	);
+	expect(handle.width).toBeGreaterThanOrEqual(44);
+	expect(handle.height).toBeGreaterThanOrEqual(44);
+	expect(handle.right).toBeLessThanOrEqual(name.left);
+	expect(name.height).toBeGreaterThan(45);
+	expect(name.bottom).toBeLessThanOrEqual(count.top);
+	expect(name.right).toBeLessThan(arrow.left);
+	expect(arrow.right).toBeLessThan(320);
+	expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		320,
+	);
+	await grip.tap();
+	await expect(chapters).toHaveCount(2);
+	if (browserName === "chromium") {
+		const client = await p.context().newCDPSession(p);
+		const y = Math.round(name.top + 80);
+		for (let i = 0; i < 6; i++)
+			await client.send("Input.dispatchTouchEvent", {
+				type: i ? "touchMove" : "touchStart",
+				touchPoints: [{ x: 145, y: y - i * 32 }],
+			});
+		await client.send("Input.dispatchTouchEvent", {
+			type: "touchEnd",
+			touchPoints: [],
+		});
+		await expect
+			.poll(() => p.evaluate(() => window.scrollY))
+			.toBeGreaterThan(30);
+		await expect(chapters.locator("b")).toHaveText([title, "続章"]);
+		await expect(p.locator(".chapter-drop")).toHaveCount(0);
+		await client.detach();
+	}
+	await link.locator(".book-arrow").click();
+	await expect(p.locator("article")).toHaveCount(2);
+});

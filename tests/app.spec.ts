@@ -92,6 +92,7 @@ test("AT-E01 制作、前章の名前、読者、復帰、別作品", async ({ p
 	test.setTimeout(90000);
 	const { tap, fill, create, paste, people, face } = ui(p);
 	await create();
+	await p.locator(".chapter-menu summary").click();
 	await tap("改名");
 	await fill("章タイトル", "出会い");
 	await tap("名前を保存");
@@ -1018,10 +1019,11 @@ test("AT-W02/W05/W06/B01 空章の自動分割・原稿保持・一括履歴・�
 	await tap("章を作成");
 	const chapter = p.locator(".chapter-card").last();
 	await expect(chapter).toContainText("空の章");
+	await chapter.locator("summary").tap();
 	await chapter.getByText("改名").click();
 	await expect(p.getByLabel("章タイトル")).toHaveValue("空の章");
 	await tap("取消");
-	await chapter.tap({ position: { x: 6, y: 7 } });
+	await chapter.locator(".link").tap({ position: { x: 6, y: 7 } });
 	await expect(raw).toBeVisible();
 	await tap("空ブロック追加");
 	await tap("編集を閉じる");
@@ -1377,9 +1379,13 @@ test("AT-UI01 操作・選択・開閉・無効・危険の視覚的な区別", 
 	await expect(btn("＋ 作品を作成")).toHaveCSS("background-color", action);
 	await create();
 	const chapter = p.locator(".chapter-card .link");
-	await expect(chapter).toHaveCSS("background-color", neutral);
+	await expect(chapter).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+	await p.locator(".chapter-menu summary").click();
 	await tap("改名");
-	await expect(chapter).toHaveCSS("background-color", chosen);
+	await expect(p.locator(".chapter-card")).toHaveCSS(
+		"background-color",
+		chosen,
+	);
 	await tap("取消");
 	await tap("人物・顔グラ管理");
 	const summaries = p.locator(".category-manager summary");
@@ -2090,6 +2096,7 @@ test("AT-QA01 保存失敗後に変更・取消したフォームは古い値を
 }) => {
 	const { tap, fill, create, btn } = ui(p);
 	await create();
+	await p.locator(".chapter-menu summary").click();
 	await tap("改名");
 	await fill("章タイトル", "変更前");
 	await fault(p, true);
@@ -2100,6 +2107,7 @@ test("AT-QA01 保存失敗後に変更・取消したフォームは古い値を
 	await expect(btn("再試行")).toHaveCount(0);
 	await tap("名前を保存");
 	await expect(p.getByText("最新", { exact: true })).toBeVisible();
+	await p.locator(".chapter-menu summary").click();
 	await tap("改名");
 	await fill("章タイトル", "取り消す変更");
 	await fault(p, true);

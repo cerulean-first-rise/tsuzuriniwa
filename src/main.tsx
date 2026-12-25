@@ -386,9 +386,13 @@ function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
 					: "履歴はこの作品を開いている間のみ・最大50件"}
 			</small>
 			{w.chapters.map((c, index) => (
-				<div key={c.id} className="card chapter-card">
+				<div
+					key={c.id}
+					className="card chapter-card"
+					data-renaming={key === c.id || undefined}
+				>
+					<ChapterGrip s={s} index={index} locked={locked} />
 					<button
-						aria-pressed={key === c.id}
 						type="button"
 						className="link"
 						onClick={() =>
@@ -399,21 +403,18 @@ function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
 							})
 						}
 					>
-						<small>{counts.get(c.id) ?? 0} ブロック</small>
-						<b>{c.name}</b>
+						<span>
+							<b>{c.name}</b>
+							<small>{counts.get(c.id) ?? 0} ブロック</small>
+						</span>
+						<span aria-hidden="true" className="book-arrow" />
 					</button>
-					<button
-						type="button"
-						onClick={() => {
+					<ChapterMenu
+						rename={() => {
 							choose(c.id);
 							type(c.name);
 							jump("chapter");
 						}}
-					>
-						改名
-					</button>
-					<ChapterGrip s={s} index={index} locked={locked} />
-					<ChapterMenu
 						s={s}
 						index={index}
 						count={counts.get(c.id) ?? 0}
