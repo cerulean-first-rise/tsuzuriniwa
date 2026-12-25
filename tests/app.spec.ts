@@ -2280,3 +2280,173 @@ test("AT-WC05 コピー先の顔グラ変更と原本の独立性、容量失敗
 		await tap("‹ 作品棚");
 	}
 });
+
+for (const count of [100, 500, 2000])
+	test(`AT-B30 横ナビ ${count}件 高さ混在と閲覧位置`, async ({
+		page: p,
+		browserName,
+	}) => {
+		test.setTimeout(120000);
+		p.setDefaultTimeout(60000);
+		await p.setViewportSize({ width: 320, height: 670 });
+		const { create, tap, paste } = ui(p);
+		await create();
+		await p.locator(".chapter-card .link").click();
+		const pos = p.locator(".nav-position"),
+			slider = p.getByRole("slider");
+		await expect(pos).toHaveCount(0);
+		const text = Array.from(
+			{ length: count },
+			(_, i) => `${i}:${"本文".repeat(i % 7 === 0 ? 90 : 1)}`,
+		).join("\n");
+		await paste(text);
+		const cards = p.locator("article");
+		await expect(cards).toHaveCount(count, { timeout: 30000 });
+		await expect(pos).toBeVisible();
+		await expect(slider).toHaveCount(0);
+		await tap("先頭へ");
+		await expect(pos).toContainText(`1 / ${count}`);
+		await pos.tap();
+		await expect(slider).toBeVisible();
+		await expect(slider).toHaveAttribute("max", String(count));
+		await p.evaluate(() => {
+			const writes = IDBObjectStore.prototype.put;
+			Object.assign(window, { navWrites: 0 });
+			IDBObjectStore.prototype.put = function (...args) {
+				Object.assign(window, {
+					navWrites: Reflect.get(window, "navWrites") + 1,
+				});
+				return writes.apply(this, args);
+			};
+		});
+		const box = await slider.boundingBox();
+		if (!box) throw Error();
+		const y = box.y + box.height / 2;
+		const touch =
+			browserName === "chromium" && count === 100
+				? await p.context().newCDPSession(p)
+				: null;
+		if (touch) {
+			await touch.send("Input.dispatchTouchEvent", {
+				type: "touchStart",
+				touchPoints: [{ x: box.x + 16, y }],
+			});
+			await touch.send("Input.dispatchTouchEvent", {
+				type: "touchMove",
+				touchPoints: [{ x: box.x + box.width / 2, y }],
+			});
+		} else {
+			await p.mouse.move(box.x + 16, y);
+			await p.mouse.down();
+			await p.mouse.move(box.x + box.width / 2, y, { steps: 12 });
+		}
+		const n = Number(await slider.inputValue());
+		expect(Math.abs(n - count / 2)).toBeLessThan(count * 0.03);
+		await expect(pos).toContainText(`${n} / ${count}`);
+		expect(await p.evaluate(() => scrollY)).toBe(0);
+		const start = Date.now();
+		if (touch)
+			await touch.send("Input.dispatchTouchEvent", {
+				type: "touchEnd",
+				touchPoints: [],
+			});
+		else await p.mouse.up();
+		await expect(cards.nth(n - 1)).toBeInViewport();
+		console.log("BLOCK-08", browserName, count, Date.now() - start, "ms");
+		await cards
+			.nth(20)
+			.evaluate((el) => el.scrollIntoView({ block: "center" }));
+		await expect
+			.poll(async () => Number(await slider.inputValue()))
+			.toBeLessThan(23);
+		await expect
+			.poll(async () => Number(await slider.inputValue()))
+			.toBeGreaterThan(16);
+		await slider.click({ position: { x: box.width - 4, y: 20 } });
+		await expect(slider).toHaveValue(String(count));
+		await slider.click({ position: { x: 4, y: 20 } });
+		await expect(slider).toHaveValue("1");
+		await tap("末尾へ");
+		await expect(pos).toContainText(`${count} / ${count}`);
+		const add = p.getByRole("button", { name: "空ブロック追加", exact: true });
+		await expect(add).toBeInViewport();
+		expect(
+			await add.evaluate((el) => el.getBoundingClientRect().bottom),
+		).toBeLessThanOrEqual(
+			await p.locator(".ends").evaluate((el) => el.getBoundingClientRect().top),
+		);
+		await pos.tap();
+		await expect(slider).toHaveCount(0);
+		await tap("先頭へ");
+		expect(await p.evaluate(() => Reflect.get(window, "navWrites"))).toBe(0);
+	});
+test("AT-B31 横ナビと編集保持・本文規格", async ({ page: p }) => {
+	const { create, people, face, tap, paste, fill } = ui(p);
+	await create();
+	await people();
+	await p.locator(".chapter-card .link").click();
+	const pos = p.locator(".nav-position");
+	const text = `「${"春の空を見上げる。（風が吹いた。）".repeat(4)}」`;
+	await paste([text, ...Array(15).fill("次")].join("\n"));
+	await p.locator("article .link").first().click();
+	await face("通常");
+	await fill("本文", `${text}追記`);
+	const area = p.getByLabel("本文", { exact: true });
+	await expect(pos).toBeHidden();
+	const edit = () => readingLayout(p, "article.selected .reading");
+	const hidden = await edit();
+	await area.blur();
+	await expect(pos).toBeVisible();
+	expect(await edit()).toEqual(hidden);
+	await pos.tap();
+	await expect(p.getByRole("slider")).toBeVisible();
+	expect(await edit()).toEqual(hidden);
+	await tap("末尾へ");
+	await tap("先頭へ");
+	await expect(area).toHaveValue(`${text}追記`);
+	await tap("顔グラ変更");
+	await expect(pos).toBeHidden();
+	expect(await readingLayout(p, ".sheet > .reading")).toEqual(hidden);
+	await tap("キャンセル");
+	await tap("編集を閉じる");
+	const first = () => readingLayout(p, "article .link .reading >> nth=0");
+	expect(await first()).toEqual(hidden);
+	await pos.tap();
+	expect(await first()).toEqual(hidden);
+	await tap("読者画面");
+	await expect(pos).toHaveCount(0);
+	expect(await readingLayout(p, ".paper > .reading")).toEqual(hidden);
+	await tap("スクロール表示");
+	expect(await readingLayout(p, ".paper button .reading >> nth=0")).toEqual(
+		hidden,
+	);
+});
+
+test("AT-B32 短い章では非表示、移動後も履歴と編集再開先を維持", async ({
+	page: p,
+}) => {
+	const { create, tap, paste, fill } = ui(p);
+	await create();
+	await p.locator(".chapter-card .link").click();
+	await paste("始まり\n続き");
+	const pos = p.locator(".nav-position");
+	await expect(p.locator("article")).toHaveCount(2);
+	await expect(pos).toHaveCount(0);
+	await p.locator("article .link").nth(1).click();
+	await p.setViewportSize({ width: 320, height: 520 });
+	const raw = "続きの本文".repeat(100);
+	await fill("本文", raw);
+	const area = p.getByLabel("本文", { exact: true });
+	await area.blur();
+	await expect(p.getByRole("status")).toHaveText("保存済み");
+	await pos.tap();
+	await tap("先頭へ");
+	await tap("元に戻す");
+	await expect(area).toHaveValue("続き");
+	await tap("やり直す");
+	await expect(area).toHaveValue(raw);
+	await tap("先頭へ");
+	await p.reload();
+	await tap("続きから編集");
+	await expect(area).toHaveValue(raw);
+});

@@ -377,34 +377,60 @@ article {
 .story > span:last-child {
 	flex: 1;
 }
-.ends {
-	position: sticky;
-	bottom: calc(env(safe-area-inset-bottom) + 6px);
-	display: flex;
-	justify-content: end;
-	pointer-events: none;
+.editor-dock {
+ position: sticky;
+ bottom: 0;
+ z-index: 1;
+ padding-bottom: env(safe-area-inset-bottom);
+ pointer-events: none;
 }
-.ends button {
-	pointer-events: auto;
-	box-shadow: 0 2px 12px #17313419;
-	font-size: 12px;
+.editor-dock > * {
+ pointer-events: auto;
+ background: #fffefa;
+ border: 1px solid var(--line);
+ border-radius: 14px;
+ box-shadow: 0 -3px 12px #122c3415;
+}
+.ends {
+ padding: 3px 5px;
+}
+.nav-line {
+ display: grid;
+ align-items: center;
+ grid-template-columns: auto minmax(0, 1fr) auto;
+ gap: 4px;
+}
+.nav-line button {
+ margin: 0;
+ font-size: 13px;
+ padding-inline: 8px;
+}
+button.nav-position {
+ font-variant-numeric: tabular-nums;
+ color: var(--ink);
+ border-color: transparent;
+ background: transparent;
+ padding-inline: 0;
+}
+.ends input[type="range"] {
+ display: block;
+ margin: 0;
+ padding: 0;
+ border: none;
+ accent-color: var(--action);
+ touch-action: none;
+}
+main:has(textarea:focus, input:not([type="range"]):focus) .ends {
+ visibility: hidden;
 }
 .clipboard {
-	position: sticky;
-	bottom: 0;
-	background: white;
-	padding: 6px 10px calc(env(safe-area-inset-bottom) + 6px);
-	box-shadow: 0 -4px 12px #122c3415;
-	border-radius: 14px;
+ padding: 6px 10px;
 }
 .clipboard .portrait {
 	width: 44px;
 }
 .clipboard > span:not(.portrait) {
 	flex: 1;
-}
-.ends:has(+ .clipboard) {
-	bottom: calc(72px + env(safe-area-inset-bottom));
 }
 .chapter-card {
  display: grid;

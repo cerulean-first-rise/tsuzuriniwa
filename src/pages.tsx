@@ -1,3 +1,4 @@
+import { BlockNav } from "./block-nav";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import {
 	initialChapterName,
@@ -354,14 +355,6 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 	const blocks = s.blocks,
 		current = s.current;
 	const copied = s.work.faces.find((f) => f.id === s.copied);
-	const [long, longSet] = useState(false);
-	useEffect(() => {
-		const observer = new ResizeObserver(() =>
-			longSet(document.body.scrollHeight > innerHeight + 120),
-		);
-		observer.observe(document.body);
-		return () => observer.disconnect();
-	}, []);
 	function clearCopy() {
 		s.copied = undefined;
 		s.render();
@@ -783,29 +776,21 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 					</button>
 				</div>
 			)}
-			{!modal && long && (
-				<div className="ends">
-					<button type="button" onClick={() => window.scrollTo(0, 0)}>
-						先頭へ
-					</button>
-					<button
-						type="button"
-						onClick={() => window.scrollTo(0, document.body.scrollHeight)}
-					>
-						末尾へ
-					</button>
-				</div>
-			)}
-			{copied && !modal && (
-				<div className="clipboard row">
-					<Portrait s={s} face={copied.id} />
-					<span>
-						{s.work.people.find((p) => p.id === copied.person)?.name} ·{" "}
-						{copied.name}
-					</span>
-					<button type="button" onClick={clearCopy}>
-						コピー解除
-					</button>
+			{!modal && (
+				<div className="editor-dock">
+					{blocks.length > 1 && <BlockNav key={s.chapter} blocks={blocks} />}
+					{copied && (
+						<div className="clipboard row">
+							<Portrait s={s} face={copied.id} />
+							<span>
+								{s.work.people.find((p) => p.id === copied.person)?.name} ·{" "}
+								{copied.name}
+							</span>
+							<button type="button" onClick={clearCopy}>
+								コピー解除
+							</button>
+						</div>
+					)}
 				</div>
 			)}
 			{splitting && current && (
