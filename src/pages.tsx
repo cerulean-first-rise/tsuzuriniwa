@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import {
+	initialChapterName,
 	type Block,
 	type Face,
 	assign,
@@ -291,10 +292,62 @@ const PreviewCard = memo(function PreviewCard({
 		</article>
 	);
 });
+function ChapterSplit({
+	s,
+	close,
+	save,
+}: {
+	s: Session;
+	close: () => void;
+	save: (title: string) => void;
+}) {
+	const ref = useRef<HTMLDialogElement>(null);
+	const [title, setTitle] = useState(initialChapterName);
+	useEffect(() => {
+		ref.current?.showModal();
+	}, []);
+	const count = s.current.sortOrder;
+	return (
+		<dialog
+			className="work-copy"
+			ref={ref}
+			onCancel={close}
+			aria-labelledby="split-title"
+		>
+			<form
+				onSubmit={(e) => {
+					e.preventDefault();
+					if (title.trim()) save(title);
+				}}
+			>
+				<h2 id="split-title">ここから新しい章にする</h2>
+				<strong>
+					分割元「{s.work.chapters.find((c) => c.id === s.chapter)?.name}」
+				</strong>
+				<p>
+					元の章に残る：{count}ブロック
+					<br />
+					新しい章へ移動：{s.blocks.length - count}ブロック
+				</p>
+				<label>
+					新しい章のタイトル
+					<input value={title} onChange={(e) => setTitle(e.target.value)} />
+				</label>
+				<button className="wide" type="button" onClick={close}>
+					キャンセル
+				</button>
+				<button className="primary wide" type="submit" disabled={!title.trim()}>
+					章を分割
+				</button>
+			</form>
+		</dialog>
+	);
+}
 export function Editor({ lock, s, editing, edit, read }: Props) {
 	const [insert, show] = useState<number>(),
 		[picker, pick] = useState(false),
 		[mark, setMark] = useState(false);
+	const [splitting, setSplitting] = useState(false);
 	const [restored, setRestored] = useState(!!s.manuscript);
 	const area = useRef<HTMLTextAreaElement>(null);
 	const raw = s.manuscript;
@@ -400,7 +453,8 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 			)}
 		</section>
 	);
-	const modal = insert !== undefined || mark || picker || (empty && !!raw);
+	const modal =
+		splitting || insert !== undefined || mark || picker || (empty && !!raw);
 	useEffect(() => {
 		lock(modal);
 		return () => lock(false);
@@ -604,6 +658,13 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 										<summary>挿入・移動・結合・削除</summary>
 										<div className="block-actions">
 											<button
+												type="button"
+												className="primary"
+												onClick={() => s.run(() => setSplitting(true))}
+											>
+												ここから新しい章にする
+											</button>
+											<button
 												className="primary"
 												type="button"
 												onClick={() =>
@@ -746,6 +807,20 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 						コピー解除
 					</button>
 				</div>
+			)}
+			{splitting && current && (
+				<ChapterSplit
+					s={s}
+					close={() => setSplitting(false)}
+					save={(title) => {
+						setSplitting(false);
+						void s.run(async () => {
+							await s.splitChapter(current.id, title);
+							edit(true);
+							jump(current.id);
+						});
+					}}
+				/>
 			)}
 			{picker && (
 				<Picker

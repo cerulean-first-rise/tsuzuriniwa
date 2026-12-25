@@ -11,8 +11,10 @@ type Chapter = Work["chapters"][number];
 type Position = NonNullable<Work["position"]>;
 export type Structure = {
 	removed?: Chapter;
+	added?: Chapter;
+	move?: { key: string; from: number; to: number };
 	previous?: Position;
-	next: Position;
+	next?: Position;
 };
 
 export function allowed(
@@ -105,22 +107,34 @@ export function chapterChange(
 	return { before, after, structure };
 }
 
-// Replay only the removed chapter. Preserve later additions, renames and library edits.
+// Replay only the affected chapter. Preserve later additions, renames and library edits.
 export function chapterWork(
 	w: Work,
-	{ removed, previous, next }: Structure,
+	{ removed, added, move, previous, next }: Structure,
 	reverse: boolean,
 ): Work {
 	const chapters = w.chapters.slice();
-	if (removed) {
-		const index = removed.sortOrder;
-		if (reverse) {
+	const entry = removed ?? added;
+	if (move) {
+		const from = reverse ? move.to : move.from,
+			to = reverse ? move.from : move.to;
+		ensure(
+			chapters[from]?.id === move.key &&
+				Number.isInteger(to) &&
+				to >= 0 &&
+				to < chapters.length,
+			"移動先を確認してください。",
+		);
+		chapters.splice(to, 0, ...chapters.splice(from, 1));
+	} else if (entry) {
+		const index = entry.sortOrder;
+		if (added ? !reverse : reverse) {
 			ensure(
-				index <= chapters.length && !chapters.some((c) => c.id === removed.id),
+				index <= chapters.length && !chapters.some((c) => c.id === entry.id),
 			);
-			chapters.splice(index, 0, removed);
+			chapters.splice(index, 0, entry);
 		} else {
-			ensure(chapters.length > 1 && chapters[index]?.id === removed.id);
+			ensure(chapters.length > 1 && chapters[index]?.id === entry.id);
 			chapters.splice(index, 1);
 		}
 	}

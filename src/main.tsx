@@ -1,3 +1,4 @@
+import { ChapterGrip } from "./chapter-grip";
 import { Removal, ChapterMenu } from "./management";
 import type { Capacity } from "./capacity";
 import { CopyDialog } from "./copy-dialog";
@@ -411,6 +412,7 @@ function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
 					>
 						改名
 					</button>
+					<ChapterGrip s={s} index={index} locked={locked} />
 					<ChapterMenu
 						s={s}
 						index={index}

@@ -9,6 +9,7 @@ import Dexie from "dexie";
 import {
 	type Block,
 	type Work,
+	id,
 	blank,
 	split,
 	ensure,
@@ -331,18 +332,68 @@ export class Session {
 	async manage(key: string, action: Action) {
 		await this.flush();
 		ensure(!this.manuscript, "原稿を確定またはキャンセルしてください。");
-		const change = chapterChange(this.work, this.all, key, action);
+		await this.structure(chapterChange(this.work, this.all, key, action));
+	}
+	async reorder(key: string, to: number) {
+		await this.flush();
+		ensure(!this.manuscript);
+		const from = this.work.chapters.findIndex((c) => c.id === key);
+		ensure(from >= 0);
+		if (from === to) return;
+		const previous = this.work.position ?? { chapter: this.chapter, index: 0 };
+		await this.structure({
+			before: [],
+			after: [],
+			structure: {
+				move: { key, from, to },
+				previous: this.work.position,
+				next: previous,
+			},
+		});
+	}
+	async splitChapter(key: string, name: string) {
+		await this.flush();
+		ensure(!this.manuscript && this.current?.id === key);
+		ensure(name.trim(), "章タイトルを入力してください");
+		const parent = this.work.chapters.find((c) => c.id === this.chapter);
+		ensure(parent);
+		const added = {
+			id: id(),
+			name,
+			workId: this.work.id,
+			sortOrder: parent.sortOrder + 1,
+		};
+		const before = this.blocks.slice(this.current.sortOrder);
+		const after = before.map((b, sortOrder) => ({
+			...b,
+			chapter: added.id,
+			sortOrder,
+		}));
+		await this.structure({
+			before,
+			after,
+			structure: {
+				added,
+				previous: this.work.position,
+				next: { chapter: added.id, block: key, index: 0 },
+			},
+		});
+	}
+	private async structure(change: Change) {
 		await this.apply(change);
 		this.record(change);
 	}
 	async apply(change: Change, reverse = false) {
 		if ("structure" in change) {
 			const work = chapterWork(this.work, change.structure, reverse);
+			const added = change.structure.added;
+			const renamed = reverse && added && this.work.chapters[added.sortOrder];
 			await this.write(
 				work,
 				reverse ? change.after : change.before,
 				reverse ? change.before : change.after,
 			);
+			if (renamed) change.structure.added = renamed;
 			return;
 		}
 		const index = reverse ? change.previous : change.index;

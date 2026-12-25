@@ -606,6 +606,7 @@ test("AT-B/T 文字境界、重複、選択、種別、結合の確認", async (
 	await p.locator("summary").click();
 	await expect(btn("下へ移動")).toBeDisabled();
 	await expect(p.locator(".block-actions button")).toHaveText([
+		"ここから新しい章にする",
 		"下に原稿を挿入",
 		"下に空ブロックを追加",
 		"上へ移動",

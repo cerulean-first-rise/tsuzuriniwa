@@ -119,3 +119,121 @@ test("AT-M03 章一覧から取り込みを取り消して原稿を確認し再�
 	await tap("やり直す");
 	await expect(p.locator("article")).toHaveCount(2);
 });
+
+test("AT-M09 タッチ幅のグリップ、途中取消、両端、管理メニュー", async ({
+	page: p,
+	browserName,
+}) => {
+	const { chapters, tap } = controls(p);
+	const grip = chapters.first().locator(".chapter-grip");
+	await expect(grip).toBeDisabled();
+	for (const name of ["中章", "終章"]) {
+		await p.getByLabel("章タイトル").fill(name);
+		await tap("章を作成");
+	}
+	const titles = chapters.locator("b");
+	const original = ["無題の章", "中章", "終章"];
+	await expect(titles).toHaveText(original);
+	await p.evaluate(() => window.scrollTo(0, 0));
+	const box = await grip.boundingBox(),
+		last = await chapters.last().boundingBox();
+	if (!box || !last) throw Error();
+	const x = box.x + 20,
+		y = box.y + 20,
+		end = last.y + last.height - 10;
+	const client =
+		browserName === "chromium" ? await p.context().newCDPSession(p) : null;
+	for (const cancel of [true, false]) {
+		if (client) {
+			await client.send("Input.dispatchTouchEvent", {
+				type: "touchStart",
+				touchPoints: [{ x, y }],
+			});
+			await client.send("Input.dispatchTouchEvent", {
+				type: "touchMove",
+				touchPoints: [{ x, y: end }],
+			});
+		} else {
+			await p.mouse.move(x, y);
+			await p.mouse.down();
+			await p.mouse.move(x, end, { steps: 6 });
+		}
+		await expect(p.locator(".chapter-drop")).toContainText("3 / 3");
+		await expect(titles).toHaveText(original);
+		if (client)
+			await client.send("Input.dispatchTouchEvent", {
+				type: cancel ? "touchCancel" : "touchEnd",
+				touchPoints: [],
+			});
+		else {
+			if (cancel) await p.keyboard.press("Escape");
+			await p.mouse.up();
+		}
+		await expect(p.locator(".chapter-drop")).toHaveCount(0);
+		await expect(titles).toHaveText(
+			cancel ? original : ["中章", "終章", "無題の章"],
+		);
+	}
+	await tap("元に戻す");
+	await expect(titles).toHaveText(original);
+	await tap("やり直す");
+	await expect(titles).toHaveText(["中章", "終章", "無題の章"]);
+});
+test("AT-M09 長い章一覧の上下端スクロールとメニュー移動", async ({
+	page: p,
+}) => {
+	const { chapters, tap, menu } = controls(p);
+	for (let i = 1; i < 9; i++) {
+		await p.getByLabel("章タイトル").fill(`章${i}`);
+		await tap("章を作成");
+	}
+	const titles = chapters.locator("b");
+	await expect(titles).toHaveCount(9);
+	await p.evaluate(() => window.scrollTo(0, 0));
+	const first = chapters.first().locator(".chapter-grip");
+	await first.hover();
+	await p.mouse.down();
+	await p.mouse.move(280, 800);
+	await expect(p.locator(".chapter-drop")).toContainText("9 / 9");
+	await expect
+		.poll(() => p.evaluate(() => window.scrollY))
+		.toBeGreaterThan(100);
+	await p.mouse.move(280, 15);
+	await expect(p.locator(".chapter-drop")).toContainText("1 / 9");
+	await p.mouse.up();
+	await expect(titles.first()).toHaveText("無題の章");
+	await (await menu(1)).getByRole("button", { name: "上へ移動" }).tap();
+	await expect(titles.first()).toHaveText("章1");
+	await (await menu(0)).getByRole("button", { name: "下へ移動" }).tap();
+	await expect(titles.first()).toHaveText("無題の章");
+});
+test("AT-M10 章分割の確認、取消、タイトルと再開", async ({ page: p }) => {
+	const { chapters, tap, btn } = controls(p);
+	await chapters.first().locator(".link").tap();
+	await p.locator("article .link").last().tap();
+	await p.locator("article.selected summary").tap();
+	await tap("ここから新しい章にする");
+	const dialog = p.getByRole("dialog");
+	for (const t of ["無題の章", "残る：1ブロック", "移動：1ブロック"])
+		await expect(dialog).toContainText(t);
+	await expect(dialog.getByRole("textbox")).toHaveValue("無題の章");
+	await tap("キャンセル");
+	await expect(p.locator("article")).toHaveCount(2);
+	await tap("ここから新しい章にする");
+	await dialog.getByRole("textbox").fill(" ");
+	await expect(btn("章を分割")).toBeDisabled();
+	await dialog.getByRole("textbox").fill("続き");
+	await tap("章を分割");
+	await expect(p.locator("article")).toHaveCount(1);
+	await expect(p.locator("article.selected textarea")).toHaveValue("B");
+	await tap("元に戻す");
+	await expect(p.locator("article")).toHaveCount(2);
+	await tap("やり直す");
+	await expect(p.locator("article")).toHaveCount(1);
+	await tap("‹ 章一覧");
+	await expect(chapters.locator("b")).toHaveText(["無題の章", "続き"]);
+	await p.reload();
+	await tap("続きから編集");
+	await expect(p.locator("article")).toHaveCount(1);
+	await expect(p.locator("article .text")).toHaveText("B");
+});

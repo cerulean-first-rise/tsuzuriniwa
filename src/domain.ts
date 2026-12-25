@@ -1,3 +1,4 @@
+export const initialChapterName = "無題の章";
 export const id = () =>
 	Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) =>
 		v.toString(16).padStart(2, "0"),
@@ -74,7 +75,7 @@ export function create(title: string): Work {
 		revision: 0,
 		updated: Date.now(),
 		show: true,
-		chapters: [{ id: id(), workId, name: "無題の章", sortOrder: 0 }],
+		chapters: [{ id: id(), workId, name: initialChapterName, sortOrder: 0 }],
 		people: [],
 		images: [],
 		faces: [],

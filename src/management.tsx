@@ -125,6 +125,24 @@ export function ChapterMenu({
 	return (
 		<details className="chapter-menu" ref={ref}>
 			<summary>章の管理</summary>
+			<div className="block-moves">
+				{[-1, 1].map((delta) => (
+					<button
+						key={delta}
+						type="button"
+						className="primary"
+						disabled={locked || !chapters[index + delta]}
+						onClick={() =>
+							s.run(async () => {
+								await s.reorder(c.id, index + delta);
+								if (ref.current) ref.current.open = false;
+							})
+						}
+					>
+						{delta < 0 ? "上へ移動" : "下へ移動"}
+					</button>
+				))}
+			</div>
 			{(Object.keys(actions) as Action[]).map((action) => (
 				<button
 					key={action}

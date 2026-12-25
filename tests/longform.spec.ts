@@ -374,5 +374,22 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 	await expect(countLabel).toHaveText("500 ブロック", {
 		timeout: 60000,
 	});
+	await chapters.nth(1).locator("summary").click();
+	await measure("chapterReorder", async () => {
+		await tap("上へ移動");
+		await expect(chapters.first().locator("b")).toHaveText("章1");
+	});
+	await chapters.first().locator(".link").click();
+	await p.locator("article .link").nth(250).click();
+	await p.locator("article.selected summary").click();
+	await tap("ここから新しい章にする");
+	await measure("chapterSplit", async () => {
+		await tap("章を分割");
+		await expect(p.locator("article")).toHaveCount(250, { timeout: 60000 });
+		await saved();
+	});
+	await tap("‹ 章一覧");
+	await expect(chapters).toHaveCount(5);
+	await expect(countLabel).toHaveText("250 ブロック");
 	expect(external).toEqual([]);
 });

@@ -17,6 +17,16 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
+function stubImage() {
+	vi.stubGlobal(
+		"Image",
+		class {
+			naturalWidth = 5;
+			naturalHeight = 2;
+			async decode() {}
+		},
+	);
+}
 async function setup() {
 	const w = create("画像テスト");
 	const entry = (name: string) => ({ name, id: id(), workId: w.id });
@@ -104,14 +114,7 @@ test("AT-IMG03/04 複数章の解除、履歴・コピー・容量・ZIP復元�
 	await s.history(false);
 	expect(s.current.rawText).toBe(blocks[0].rawText);
 	expect(s.current.dialogue).toBeNull();
-	vi.stubGlobal(
-		"Image",
-		class {
-			naturalWidth = 5;
-			naturalHeight = 2;
-			async decode() {}
-		},
-	);
+	stubImage();
 	const [copy] = await restore(await backup(w.id));
 	const restored = await openWork(copy.id, () => {});
 	expect(restored.work.images.map((x) => x.name)).toEqual(["B.png"]);
@@ -259,4 +262,49 @@ test("AT-M08 同名作品の保護、削除途中の障害、古い確認、成�
 	expect(await snapshot(w.id)).toEqual([undefined, undefined, [], []]);
 	expect(await snapshot(other.w.id)).toEqual(kept);
 	await expect(removeWork(s.work, 3)).rejects.toThrow();
+});
+
+test("AT-M11 分割と並べ替えで装飾、会話設定、素材を維持", async () => {
+	const { s, blocks } = await setup();
+	await s.select(s.chapter, blocks[2].id);
+	const b = {
+		...s.current,
+		rawText: "「｜花《はな》」",
+		dialogue: { ...blocks[2].dialogue, name: "別名" },
+	};
+	await s.replace(b);
+	const before = s.work;
+	await s.splitChapter(b.id, "続き");
+	const chapter = s.chapter;
+	await s.reorder(chapter, 0);
+	expect(s.current).toEqual({ ...b, chapter, sortOrder: 0 });
+	expect(s.work).toMatchObject({
+		people: before.people,
+		faces: before.faces,
+		images: before.images,
+		presets: before.presets,
+		categories: before.categories,
+	});
+	stubImage();
+	const [copy] = await restore(await backup(before.id));
+	const restored = await openWork(copy.id, () => {});
+	expect(restored.work.chapters.map((c) => c.name)).toEqual(
+		s.work.chapters.map((c) => c.name),
+	);
+	expect(restored.current.rawText).toBe(b.rawText);
+	expect(restored.current.dialogue).toEqual({
+		name: "別名",
+		person: copy.people[0].id,
+		face: copy.faces[2].id,
+	});
+	expect(restored.chapter).toBe(copy.chapters[0].id);
+	expect((await openWork(before.id, () => {})).current).toEqual(s.current);
+	await s.history(false);
+	await s.history(false);
+	expect(s.current).toEqual(b);
+
+	await s.deleteImage(before.images[1].id);
+	await s.history(true);
+	await s.history(true);
+	expect(s.current).toEqual({ ...b, chapter, sortOrder: 0, dialogue: null });
 });
