@@ -346,5 +346,33 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 		"title",
 		"表情199",
 	);
+	await tap("‹ 章一覧");
+	const chapters = p.locator(".chapter-card");
+	const countLabel = chapters.nth(1).locator(".link small");
+	await expect(countLabel).toHaveText("500 ブロック");
+	await chapters.nth(1).locator("summary").click();
+	p.once("dialog", (d) => d.accept());
+	await measure("chapterMerge", async () => {
+		await tap("下の章と結合");
+		await expect(chapters).toHaveCount(3, { timeout: 60000 });
+		await expect(countLabel).toHaveText("1000 ブロック");
+	});
+	await measure("chapterUndo", async () => {
+		await tap("元に戻す");
+		await expect(chapters).toHaveCount(4, { timeout: 60000 });
+		await expect(countLabel).toHaveText("500 ブロック");
+	});
+	await chapters.nth(1).locator("summary").click();
+	p.once("dialog", (d) => d.accept());
+	await measure("chapterClear", async () => {
+		await tap("全ブロックを削除");
+		await expect(countLabel).toHaveText("0 ブロック", {
+			timeout: 60000,
+		});
+	});
+	await tap("元に戻す");
+	await expect(countLabel).toHaveText("500 ブロック", {
+		timeout: 60000,
+	});
 	expect(external).toEqual([]);
 });

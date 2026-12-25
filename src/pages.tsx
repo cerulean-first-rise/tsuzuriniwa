@@ -295,7 +295,7 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 	const [insert, show] = useState<number>(),
 		[picker, pick] = useState(false),
 		[mark, setMark] = useState(false);
-	const [restored, setRestored] = useState(false);
+	const [restored, setRestored] = useState(!!s.manuscript);
 	const area = useRef<HTMLTextAreaElement>(null);
 	const raw = s.manuscript;
 	const blocks = s.blocks,

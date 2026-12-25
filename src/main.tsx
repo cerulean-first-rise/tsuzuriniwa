@@ -1,16 +1,24 @@
+import { Removal, ChapterMenu } from "./management";
+import type { Capacity } from "./capacity";
 import { CopyDialog } from "./copy-dialog";
 import { Meter, useCapacity } from "./capacity-view";
 import { BackupPanel } from "./backup-panel";
 import { useEffect, useReducer, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { create, id, ensure, type Work } from "./domain";
-import { addWork, list, openWork, type Session } from "./store";
+import { addWork, list, openWork, rows, type Session } from "./store";
 import { Editor, Reader, jump } from "./pages";
 import { Library } from "./faces";
 
 function App() {
 	const [, render] = useReducer((n) => n + 1, 0);
 	const [s, set] = useState<Session>();
+	const [deletion, ask] = useState<{
+		work: Work;
+		count: number;
+		capacity: Capacity;
+	}>();
+	const [shelfRevision, refresh] = useReducer((n) => n + 1, 0);
 	const [source, copy] = useState<Work>();
 	const [created, highlight] = useState<string>();
 	const [items, itemsSet] = useState<Work[]>();
@@ -91,6 +99,20 @@ function App() {
 						<h1>作品棚</h1>
 						<span>{items?.length ?? 0} 作品</span>
 					</div>
+					{deletion && (
+						<Removal
+							{...deletion}
+							close={(removed) => {
+								if (removed) {
+									itemsSet((prev) =>
+										prev?.filter((w) => w.id !== deletion.work.id),
+									);
+									refresh();
+								}
+								ask(undefined);
+							}}
+						/>
+					)}
 					{source && (
 						<CopyDialog
 							source={source}
@@ -138,6 +160,7 @@ function App() {
 							</form>
 							{!!items.length && <Meter items={items} cache={cache} />}
 							<BackupPanel
+								key={shelfRevision}
 								items={items}
 								wait={wait}
 								add={(added) => itemsSet([...added, ...items])}
@@ -185,6 +208,24 @@ function App() {
 										}}
 									>
 										作品をコピー
+									</button>
+									<button
+										type="button"
+										className="danger wide"
+										disabled={!cache?.has(w.id)}
+										onClick={() =>
+											request(async () => {
+												const capacity = cache?.get(w.id);
+												ensure(capacity);
+												const count = await rows
+													.where("workId")
+													.equals(w.id)
+													.count();
+												ask({ work: w, count, capacity });
+											})
+										}
+									>
+										作品を削除
 									</button>
 								</article>
 							))}
@@ -296,6 +337,16 @@ function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
 	const [key, choose] = useState(""),
 		[name, type] = useState("");
 	const w = s.work;
+	const locked = !!key || !!name;
+	const counts = new Map<string, number>();
+	for (const b of s.all)
+		counts.set(b.chapter, (counts.get(b.chapter) ?? 0) + 1);
+	function history(redo: boolean) {
+		void s.run(async () => {
+			await s.history(redo);
+			if (s.manuscript) go("編集");
+		});
+	}
 	return (
 		<>
 			<h1>章一覧</h1>
@@ -312,7 +363,28 @@ function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
 					読者に名前を表示
 				</label>
 			</div>
-			{w.chapters.map((c) => (
+			<div className="row">
+				<button
+					type="button"
+					disabled={locked || !s.past.length}
+					onClick={() => history(false)}
+				>
+					元に戻す
+				</button>
+				<button
+					type="button"
+					disabled={locked || !s.future.length}
+					onClick={() => history(true)}
+				>
+					やり直す
+				</button>
+			</div>
+			<small>
+				{locked
+					? "章タイトルの入力を完了すると管理・履歴操作ができます。"
+					: "履歴はこの作品を開いている間のみ・最大50件"}
+			</small>
+			{w.chapters.map((c, index) => (
 				<div key={c.id} className="card chapter-card">
 					<button
 						aria-pressed={key === c.id}
@@ -326,9 +398,7 @@ function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
 							})
 						}
 					>
-						<small>
-							{s.all.filter((b) => b.chapter === c.id).length} ブロック
-						</small>
+						<small>{counts.get(c.id) ?? 0} ブロック</small>
 						<b>{c.name}</b>
 					</button>
 					<button
@@ -341,6 +411,12 @@ function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
 					>
 						改名
 					</button>
+					<ChapterMenu
+						s={s}
+						index={index}
+						count={counts.get(c.id) ?? 0}
+						locked={locked}
+					/>
 				</div>
 			))}
 			<form
@@ -361,6 +437,7 @@ function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
 									},
 								];
 						await s.write({ ...w, chapters });
+						s.future = [];
 						choose("");
 						type("");
 					});

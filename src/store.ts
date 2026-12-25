@@ -1,3 +1,9 @@
+import {
+	chapterChange,
+	chapterWork,
+	type Action,
+	type Structure,
+} from "./chapter-actions";
 import { type Capacity, measure, blockBytes } from "./capacity";
 import Dexie from "dexie";
 import {
@@ -81,10 +87,10 @@ type Change = {
 	importedText?: string;
 	before: Block[];
 	after: Block[];
-	previous: number;
-	chapter: string;
-	index: number;
-};
+} & (
+	| { previous: number; chapter: string; index: number }
+	| { structure: Structure }
+);
 export const order = (w: Work, all: Block[]) => {
 	const seq = new Map(w.chapters.map((c) => [c.id, c.sortOrder]));
 	return all.sort(
@@ -304,7 +310,7 @@ export class Session {
 				cache.originals.push(...added);
 				const changed = cache.blockBytes - blockBytes(remove) + blockBytes(put);
 				await sizes.put(measure(next, all.length, changed, cache.originals));
-			} else if (deleted) await recalculate(w.id);
+			} else await recalculate(w.id);
 		});
 		this.work = next;
 		this.all = all;
@@ -322,7 +328,23 @@ export class Session {
 			false,
 		);
 	}
+	async manage(key: string, action: Action) {
+		await this.flush();
+		ensure(!this.manuscript, "原稿を確定またはキャンセルしてください。");
+		const change = chapterChange(this.work, this.all, key, action);
+		await this.apply(change);
+		this.record(change);
+	}
 	async apply(change: Change, reverse = false) {
+		if ("structure" in change) {
+			const work = chapterWork(this.work, change.structure, reverse);
+			await this.write(
+				work,
+				reverse ? change.after : change.before,
+				reverse ? change.before : change.after,
+			);
+			return;
+		}
 		const index = reverse ? change.previous : change.index;
 		const { chapter } = change,
 			remove = reverse ? change.after : change.before,
@@ -356,11 +378,15 @@ export class Session {
 		};
 		if (!change.before.length && !change.after.length) return;
 		await this.apply(change);
+		this.record(change);
+	}
+	private record(change: Change) {
 		this.past.push(change);
 		if (this.past.length > 50) this.past.shift();
 		this.future = [];
 	}
 	async history(redo: boolean) {
+		await this.flush();
 		const [from, to] = redo
 			? [this.future, this.past]
 			: [this.past, this.future];

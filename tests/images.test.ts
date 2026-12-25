@@ -1,6 +1,15 @@
 import "fake-indexeddb/auto";
+import { removeWork } from "../src/remove-work";
 import { afterEach, expect, test, vi } from "vitest";
-import { addWork, openWork, assets, sizes, recalculate } from "../src/store";
+import {
+	works,
+	rows,
+	addWork,
+	openWork,
+	assets,
+	sizes,
+	recalculate,
+} from "../src/store";
 import { backup, restore } from "../src/backup";
 import { blank, create, id, occupiedCells, region } from "../src/domain";
 
@@ -195,4 +204,59 @@ test("AT-IMG05 他画面の変更を上書きせず、集計の欠落時も最�
 	expect((await openWork(w.id, () => {})).all.every((b) => !b.dialogue)).toBe(
 		true,
 	);
+});
+
+test("AT-M07 章履歴とブロック履歴の往復中に画像を削除しても参照を復活させない", async () => {
+	const { s, w, images, blocks } = await setup();
+	const [a, b] = w.chapters;
+	const original = s.all;
+	await s.replace({ ...s.current, rawText: "「《《装飾》》」" });
+	const edited = s.all;
+	await s.manage(a.id, "down");
+	expect(s.all.map((x) => x.dialogue)).toEqual(edited.map((x) => x.dialogue));
+	expect(s.current.rawText).toBe("「《《装飾》》」");
+	await s.manage(b.id, "clear");
+	expect(s.work.presets).toEqual(w.presets);
+	expect(s.work.categories).toEqual(w.categories);
+	await s.history(false);
+	await s.history(false);
+	expect(s.all).toEqual(edited);
+	await s.history(false);
+	expect(s.all).toEqual(original);
+	await s.history(true);
+	await s.history(true);
+	await s.deleteImage(images[0].id);
+	await s.history(true);
+	expect(s.all).toHaveLength(0);
+	await s.history(false);
+	await s.history(false);
+	await s.history(false);
+	expect(s.all).toEqual(
+		original.map((x) => (x.id === blocks[2].id ? x : { ...x, dialogue: null })),
+	);
+	expect(await sizes.get(w.id)).toEqual(await recalculate(w.id));
+});
+test("AT-M08 同名作品の保護、削除途中の障害、古い確認、成功時の全行消去", async () => {
+	const { s, w } = await setup(),
+		other = await setup();
+	const snapshot = async (key: string) =>
+		Promise.all([
+			works.get(key),
+			sizes.get(key),
+			assets.where("workId").equals(key).toArray(),
+			rows.where("workId").equals(key).toArray(),
+		]);
+	const source = await snapshot(w.id),
+		kept = await snapshot(other.w.id);
+	const stale = s.work;
+	vi.spyOn(works, "delete").mockRejectedValueOnce(Error("失敗"));
+	await expect(removeWork(stale, 3)).rejects.toThrow("失敗");
+	expect(await snapshot(w.id)).toEqual(source);
+	await s.replace({ ...s.current, rawText: "別画面で更新" });
+	await expect(removeWork(stale, 3)).rejects.toThrow("内容が変わった");
+	expect((await openWork(w.id, () => {})).current.rawText).toBe("別画面で更新");
+	await removeWork(s.work, 3);
+	expect(await snapshot(w.id)).toEqual([undefined, undefined, [], []]);
+	expect(await snapshot(other.w.id)).toEqual(kept);
+	await expect(removeWork(s.work, 3)).rejects.toThrow();
 });

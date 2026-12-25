@@ -710,3 +710,10 @@ button.image-delete {
  margin:0;
 }
 .book [role=status], .work-copy [role=status] { color:var(--action) }
+
+.chapter-menu {
+ grid-column:1 / -1;
+ margin:0 0 10px 12px;
+}
+.chapter-menu summary {font-size:14px}
+.chapter-menu[open] summary {margin-bottom:6px}
