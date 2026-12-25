@@ -16,7 +16,7 @@ test("AT-CK08 状況を表示したままドラッグ、空章の実行、章ご
 	const cards = p.locator(".chapter-card"),
 		links = p.locator(".chapter-checks button");
 	await expect(links).toHaveCount(2);
-	await links.first().tap();
+	await links.first().tap({ position: { x: 3, y: 4 } });
 	await tap("チェック実行");
 	await expect(p.getByText("完了", { exact: true })).toBeVisible();
 	await tap("‹ 章一覧");

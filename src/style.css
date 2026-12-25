@@ -815,9 +815,67 @@ button.image-delete {
 
 .chapter-checks {
  grid-column: 1 / -1;
- margin: 0 12px 6px;
+ margin: 0 12px 3px;
 }
-.check-status, .check-names {
+.chapter-checks button {
+ display: grid;
+ grid-template-columns: minmax(0, 1fr) auto 7px;
+ align-items: center;
+ gap: 8px;
+ margin: 0;
+ padding: 3px 8px;
+ text-align: left;
+}
+.chapter-checks button:enabled {
+ background: transparent;
+ border: 0;
+ border-top: 1px solid var(--line);
+ border-radius: 0;
+ color: var(--ink);
+}
+.chapter-checks .book-arrow {
+ width: 7px;
+ height: 7px;
+ color: #647471;
+}
+.check-status {
+ display: flex;
+ flex-wrap: wrap;
+ justify-content: center;
+ column-gap: 5px;
+ padding: 3px 8px;
+ border-radius: 8px;
+ font-size: 12px;
+ line-height: 1.5;
+ background: #edf0f2;
+ color: #46525c;
+}
+.check-status[data-state="完了"] {
+ background: #def3e6;
+ color: #17603c;
+}
+.check-status[data-state="確認中"] {
+ background: #fff0ce;
+ color: #854707;
+}
+.check-status[data-state="再チェック推奨"] {
+ background: #e1efff;
+ color: #195589;
+}
+@media (max-width: 370px) {
+ .chapter-checks { margin-inline: 5px; }
+ .chapter-checks button {
+  padding-inline: 4px 6px;
+  gap: 4px;
+  font-size: 12px;
+ }
+ .check-status {
+  font-size: 11px;
+  column-gap: 4px;
+  padding-inline: 5px;
+ }
+}
+.check-names {
  display: block;
  white-space: pre-wrap;
  overflow-wrap: anywhere;

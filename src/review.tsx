@@ -15,12 +15,13 @@ const date = (n: number | null) =>
 	n === null ? "—" : new Date(n).toLocaleString("ja-JP");
 const name = (n: string) => (n === "" ? "（空欄）" : `「${n}」`);
 export function CheckStatus({ record }: { record?: Inspection }) {
+	const state = status(record);
 	const latest = record?.history[0];
 	const pending = latest ? latest.total - latest.accepted : 0;
 	return (
-		<span className="check-status">
-			{status(record)}
-			{pending > 0 && ` ・ 未承認 ${pending}件`}
+		<span className="check-status" data-state={state}>
+			<span>{state}</span>
+			{pending > 0 && <span>未承認 {pending}件</span>}
 		</span>
 	);
 }

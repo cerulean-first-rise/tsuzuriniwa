@@ -2476,10 +2476,53 @@ test("AT-CK01 章の表示名チェック・個別承認と編集復帰・作品
 	await tap("‹ 章一覧");
 	const toggle = p.getByLabel("チェック状況を表示");
 	const link = p.locator(".chapter-checks button");
+	async function checkRow(state: string, color: string) {
+		const badge = link.locator(".check-status");
+		await expect(badge).toHaveAttribute("data-state", state);
+		await expect(badge).toHaveCSS("background-color", color);
+		await expect(link).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+		for (const width of [390, 320]) {
+			await p.setViewportSize({ width, height: 700 });
+			const layout = await link.evaluate((el) => {
+				const [name, label, arrow] = Array.from(el.children, (node) =>
+					node.getBoundingClientRect(),
+				);
+				const row = el.getBoundingClientRect();
+				return {
+					height: row.height,
+					ordered:
+						row.left <= name.left &&
+						name.right <= label.left &&
+						label.right <= arrow.left &&
+						arrow.right <= row.right,
+					single:
+						[name, label, arrow].every(
+							(rect) =>
+								Math.abs(
+									rect.top + rect.height / 2 - row.top - row.height / 2,
+								) < 1,
+						) &&
+						name.height < 25 &&
+						label.height < 26,
+					fits:
+						el.scrollWidth <= el.clientWidth &&
+						document.documentElement.scrollWidth <=
+							document.documentElement.clientWidth,
+				};
+			});
+			expect(layout).toEqual({
+				height: 44,
+				ordered: true,
+				single: true,
+				fits: true,
+			});
+		}
+	}
 	await expect(toggle).not.toBeChecked();
 	await expect(link).toHaveCount(0);
 	await toggle.check();
 	await expect(link).toContainText("未実行");
+	await checkRow("未実行", "rgb(237, 240, 242)");
 	await p.locator(".chapter-card .link").click();
 	const long = `「${"夜の城門で".repeat(70)}${"X".repeat(100)}」`;
 	await paste(["「一」", long, "「三」", "「四」"].join("\n"));
@@ -2508,6 +2551,7 @@ test("AT-CK01 章の表示名チェック・個別承認と編集復帰・作品
 	await expect(p.getByText(/2 \/ 2 件目/)).toBeVisible();
 	await tap("‹ 章一覧");
 	await expect(link).toContainText("未承認 1件");
+	await checkRow("確認中", "rgb(255, 240, 206)");
 	await p.reload();
 	await p.locator(".book .link").click();
 	await expect(toggle).not.toBeChecked();
@@ -2523,6 +2567,11 @@ test("AT-CK01 章の表示名チェック・個別承認と編集復帰・作品
 	await fill("表示名", "レオン");
 	await tap("‹ 表示名チェック");
 	await expect(p.getByText("再チェック推奨", { exact: true })).toBeVisible();
+	await tap("‹ 章一覧");
+	await toggle.check();
+	await checkRow("再チェック推奨", "rgb(225, 239, 255)");
+	await expect(link).toContainText("未承認 1件");
+	await link.locator(".book-arrow").tap();
 	await hits.first().click();
 	await expect(p.getByText("問題なし・承認して次へ")).toBeDisabled();
 	await tap("結果一覧に戻る");
@@ -2532,6 +2581,7 @@ test("AT-CK01 章の表示名チェック・個別承認と編集復帰・作品
 	await tap("実行履歴");
 	await expect(p.locator(".review .card")).toHaveCount(2);
 	await tap("‹ 章一覧");
+	await checkRow("完了", "rgb(222, 243, 230)");
 	await tap("作品設定");
 	await expect(p.getByLabel("読者に名前を表示")).not.toBeChecked();
 });

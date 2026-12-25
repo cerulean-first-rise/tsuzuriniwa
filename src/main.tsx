@@ -494,8 +494,9 @@ function Chapters({
 									disabled={locked}
 									onClick={() => check({ checker, chapter: c.id })}
 								>
-									{checker.label}
+									<span>{checker.label}</span>
 									<CheckStatus record={lookup(w, c.id, checker.type)} />
+									<span className="book-arrow" aria-hidden="true" />
 								</button>
 							))}
 						</div>
