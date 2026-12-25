@@ -11,6 +11,7 @@ type Chapter = Work["chapters"][number];
 type Position = NonNullable<Work["position"]>;
 export type Structure = {
 	removed?: Chapter;
+	savedChecks?: Work["checks"];
 	added?: Chapter;
 	move?: { key: string; from: number; to: number };
 	previous?: Position;

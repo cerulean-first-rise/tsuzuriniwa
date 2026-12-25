@@ -169,7 +169,11 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 				rawText: `「${String(i).padStart(4, "0")}${"あ".repeat(44)}」`,
 				kind: "会話",
 				manual: false,
-				dialogue: { face: f.id, person: f.person, name: "名前" },
+				dialogue: {
+					face: f.id,
+					person: f.person,
+					name: i >= 1500 && i % 2 ? "レオン" : "名前",
+				},
 			};
 			tx.objectStore("blocks").add(b);
 		}
@@ -391,5 +395,33 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 	await tap("‹ 章一覧");
 	await expect(chapters).toHaveCount(5);
 	await expect(countLabel).toHaveText("250 ブロック");
+	await chapters.last().locator("summary").click();
+	await tap("表示名チェック");
+	const findings = p.locator(".finding");
+	expect(
+		(
+			await measure("checkRunList", async () => {
+				await tap("チェック実行");
+				await expect(findings).toHaveCount(494);
+			})
+		).reads,
+	).toBe(0);
+	await findings.first().click();
+	expect(
+		(
+			await measure("checkApproval", async () => {
+				await tap("問題なし・承認して次へ");
+				await expect(p.getByText(/2 \/ 494 件目/)).toBeVisible();
+			})
+		).reads,
+	).toBe(0);
+	expect(
+		(
+			await measure("checkList", async () => {
+				await tap("結果一覧に戻る");
+				await expect(findings).toHaveCount(494);
+			})
+		).reads,
+	).toBe(0);
 	expect(external).toEqual([]);
 });

@@ -812,3 +812,26 @@ button.image-delete {
  white-space:nowrap;
  pointer-events:none;
 }
+
+.chapter-checks {
+ grid-column: 1 / -1;
+ margin: 0 12px 6px;
+}
+.check-status, .check-names {
+ display: block;
+ white-space: pre-wrap;
+ overflow-wrap: anywhere;
+}
+.review .finding {
+ margin: 4px 0;
+ padding: 10px 14px;
+}
+.review .reading .text {
+ font-size: var(--reading-size);
+}
+aside.chapter-alert {
+ position: sticky;
+ inset: calc(62px + env(safe-area-inset-top)) auto auto;
+ width: 100%;
+ margin: 0 auto;
+}

@@ -1,3 +1,4 @@
+import { refreshChecks } from "./checks";
 import {
 	chapterChange,
 	chapterWork,
@@ -248,6 +249,7 @@ export class Session {
 			...put,
 		]);
 		validate(w, all);
+		w = refreshChecks(this.work, w, all, remove, put);
 		// File access may be deferred by the iOS document provider. Read before opening IndexedDB.
 		const single =
 			files.length === 1 ? await files[0].arrayBuffer() : undefined;
@@ -386,6 +388,15 @@ export class Session {
 	async apply(change: Change, reverse = false) {
 		if ("structure" in change) {
 			const work = chapterWork(this.work, change.structure, reverse);
+			const { removed, added: created, savedChecks } = change.structure;
+			const deleting = reverse ? created : removed;
+			const saved = deleting
+				? this.work.checks?.filter((c) => c.chapter === deleting.id)
+				: undefined;
+			if (saved?.length)
+				work.checks = work.checks?.filter((c) => c.chapter !== deleting?.id);
+			if (!deleting && savedChecks?.length)
+				work.checks = [...(work.checks ?? []), ...savedChecks];
 			const added = change.structure.added;
 			const renamed = reverse && added && this.work.chapters[added.sortOrder];
 			await this.write(
@@ -393,6 +404,7 @@ export class Session {
 				reverse ? change.after : change.before,
 				reverse ? change.before : change.after,
 			);
+			if (deleting) change.structure.savedChecks = saved;
 			if (renamed) change.structure.added = renamed;
 			return;
 		}

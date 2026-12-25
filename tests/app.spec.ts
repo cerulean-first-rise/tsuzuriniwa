@@ -506,8 +506,10 @@ test("AT-F/A/N/S 画像とカテゴリ、検索、解除、名前の独立", asy
 	await cards.first().locator(".link").click();
 	await fill("表示名", "新しい名前");
 	await tap("‹ 章一覧");
-	await p.getByRole("checkbox").click();
-	await expect(p.getByRole("checkbox")).not.toBeChecked();
+	await tap("作品設定");
+	await p.getByLabel("読者に名前を表示").click();
+	await expect(p.getByLabel("読者に名前を表示")).not.toBeChecked();
+	await tap("‹ 章一覧");
 	await p.getByRole("button", { name: /無題の章/ }).click();
 	await expect(cards.locator(".name")).toHaveCount(0);
 	await cards.nth(1).locator(".link").click();
@@ -876,8 +878,10 @@ test("AT-S14/S17/W11 二作品の本文・画像・設定、閲覧時の更新�
 	for (const [i, title] of ["A", "B"].entries()) {
 		await create(title);
 		if (i) {
-			await p.getByRole("checkbox").click();
-			await expect(p.getByRole("checkbox")).not.toBeChecked();
+			await tap("作品設定");
+			await p.getByLabel("読者に名前を表示").click();
+			await expect(p.getByLabel("読者に名前を表示")).not.toBeChecked();
+			await tap("‹ 章一覧");
 		}
 		await tap("人物・顔グラ管理");
 		await image(i ? 101 : 576, i ? 53 : 288);
@@ -913,7 +917,11 @@ test("AT-S14/S17/W11 二作品の本文・画像・設定、閲覧時の更新�
 			.click();
 		await expect(p.getByLabel("本文")).toHaveValue(`${title}本文`);
 		await tap("‹ 章一覧");
-		await expect(p.getByRole("checkbox")).toBeChecked({ checked: i === 0 });
+		await tap("作品設定");
+		await expect(p.getByLabel("読者に名前を表示")).toBeChecked({
+			checked: i === 0,
+		});
+		await tap("‹ 章一覧");
 		await tap("‹ 作品棚");
 	}
 });
@@ -1732,7 +1740,9 @@ test("AT-UI04 本文の行頭・実効幅・顔グラ・表示名を顔グラ選
 	for (const [i, c] of cases.entries()) {
 		if (i === 4) {
 			await tap("‹ 章一覧");
-			await p.getByRole("checkbox").click();
+			await tap("作品設定");
+			await p.getByLabel("読者に名前を表示").click();
+			await tap("‹ 章一覧");
 			await chapter.click();
 			await p.locator("article .link").click();
 		}
@@ -2449,4 +2459,79 @@ test("AT-B32 短い章では非表示、移動後も履歴と編集再開先を�
 	await p.reload();
 	await tap("続きから編集");
 	await expect(area).toHaveValue(raw);
+});
+
+test("AT-CK01 章の表示名チェック・個別承認と編集復帰・作品設定", async ({
+	page: p,
+}) => {
+	test.setTimeout(90000);
+	await p.setViewportSize({ width: 320, height: 700 });
+	const { create, tap, fill, paste, people, face } = ui(p);
+	await create();
+	await people();
+	await expect(p.getByLabel("読者に名前を表示")).toHaveCount(0);
+	await tap("作品設定");
+	await p.getByLabel("読者に名前を表示").click();
+	await expect(p.getByLabel("読者に名前を表示")).not.toBeChecked();
+	await tap("‹ 章一覧");
+	const toggle = p.getByLabel("チェック状況を表示");
+	const link = p.locator(".chapter-checks button");
+	await expect(toggle).not.toBeChecked();
+	await expect(link).toHaveCount(0);
+	await toggle.check();
+	await expect(link).toContainText("未実行");
+	await p.locator(".chapter-card .link").click();
+	const long = `「${"夜の城門で".repeat(70)}${"X".repeat(100)}」`;
+	await paste(["「一」", long, "「三」", "「四」"].join("\n"));
+	for (const [i, n] of ["レオン", "ミリア", "レオン", "ミリア"].entries()) {
+		await p.locator("article").nth(i).locator(".link").click();
+		await face(i % 2 ? "通常" : "笑顔");
+		await fill("表示名", n);
+	}
+	await tap("‹ 章一覧");
+	await link.tap();
+	await tap("チェック実行");
+	const hits = p.locator(".finding");
+	await expect(hits).toHaveCount(2);
+	await hits.first().click();
+	await expect(p.locator(".review .text").nth(1)).toHaveText(long);
+	expect(
+		await p.evaluate(
+			() =>
+				document.documentElement.scrollWidth <=
+				document.documentElement.clientWidth,
+		),
+	).toBe(true);
+	await tap("次の結果");
+	await tap("前の結果");
+	await tap("問題なし・承認して次へ");
+	await expect(p.getByText(/2 \/ 2 件目/)).toBeVisible();
+	await tap("‹ 章一覧");
+	await expect(link).toContainText("未承認 1件");
+	await p.reload();
+	await p.locator(".book .link").click();
+	await expect(toggle).not.toBeChecked();
+	await p.locator(".chapter-menu summary").click();
+	await tap("表示名チェック");
+	await expect(hits.first()).toContainText("承認済み");
+	await hits.last().tap();
+	await tap("問題なし・承認して次へ");
+	await expect(p.getByText("完了", { exact: true })).toBeVisible();
+	await hits.first().tap();
+	await tap("承認解除");
+	await tap("第2ブロックを編集");
+	await fill("表示名", "レオン");
+	await tap("‹ 表示名チェック");
+	await expect(p.getByText("再チェック推奨", { exact: true })).toBeVisible();
+	await hits.first().click();
+	await expect(p.getByText("問題なし・承認して次へ")).toBeDisabled();
+	await tap("結果一覧に戻る");
+	await tap("再チェック");
+	await expect(hits).toHaveCount(0);
+	await expect(p.getByText("完了", { exact: true })).toBeVisible();
+	await tap("実行履歴");
+	await expect(p.locator(".review .card")).toHaveCount(2);
+	await tap("‹ 章一覧");
+	await tap("作品設定");
+	await expect(p.getByLabel("読者に名前を表示")).not.toBeChecked();
 });

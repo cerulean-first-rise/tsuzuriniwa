@@ -31,7 +31,7 @@ export function jump(key?: string, focus = false) {
 		}),
 	);
 }
-function Text({ raw }: { raw: string }) {
+export function Text({ raw }: { raw: string }) {
 	return (
 		<span className="text">
 			{parse(raw).map((t) =>

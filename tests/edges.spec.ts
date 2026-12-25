@@ -158,9 +158,11 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 	await tap("人物を更新");
 	await tap("‹ 章一覧");
 	for (const visible of [false, true]) {
-		const check = p.getByRole("checkbox");
+		await tap("作品設定");
+		const check = p.getByLabel("読者に名前を表示");
 		await check.click();
 		await expect(check).toBeChecked({ checked: visible });
+		await tap("‹ 章一覧");
 		await p.getByRole("button", { name: /後章/ }).click();
 		await expect(p.locator("article .name")).toHaveCount(visible ? 1 : 0);
 		if (visible)

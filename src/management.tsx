@@ -1,3 +1,4 @@
+import { checkers, type Checker } from "./checks";
 import { useEffect, useRef, useState } from "react";
 import type { Work } from "./domain";
 import { actions, allowed, type Action } from "./chapter-actions";
@@ -89,6 +90,7 @@ export function Removal({
 }
 
 export function ChapterMenu({
+	check,
 	rename,
 	s,
 	index,
@@ -100,6 +102,7 @@ export function ChapterMenu({
 	count: number;
 	locked: boolean;
 	rename: () => void;
+	check: (checker: Checker) => void;
 }) {
 	const ref = useRef<HTMLDetailsElement>(null);
 	const chapters = s.work.chapters,
@@ -127,6 +130,17 @@ export function ChapterMenu({
 	return (
 		<details className="chapter-menu" ref={ref}>
 			<summary>章の管理</summary>
+			{checkers.map((checker) => (
+				<button
+					key={checker.type}
+					type="button"
+					className="wide"
+					disabled={locked}
+					onClick={() => check(checker)}
+				>
+					{checker.label}
+				</button>
+			))}
 			<button
 				type="button"
 				className="wide"

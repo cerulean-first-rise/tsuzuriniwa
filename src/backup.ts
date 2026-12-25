@@ -49,7 +49,7 @@ async function verifyImage(a: Asset, meta: Payload["work"]["images"][number]) {
 }
 export async function backup(key = "") {
 	const manifest: Manifest = {
-		formatVersion: version,
+		formatVersion: 1,
 		exportedAt: new Date().toISOString(),
 		works: [],
 	};
@@ -75,6 +75,7 @@ export async function backup(key = "") {
 				},
 				keys,
 			);
+			if (w.checks) manifest.formatVersion = version;
 			const bytes = encode(payload);
 			jsonSize += bytes.length;
 			ensure(bytes.length <= limits.json && jsonSize <= limits.combined, large);
@@ -177,7 +178,10 @@ async function unpack(file: Blob) {
 		}
 		const raw = await json("manifest.json", limits.index);
 		ensure(typeof raw?.formatVersion === "number", invalid);
-		ensure(raw.formatVersion === version, unsupported);
+		ensure(
+			raw.formatVersion === 1 || raw.formatVersion === version,
+			unsupported,
+		);
 		const parsed = manifestSchema.safeParse(raw);
 		ensure(parsed.success, invalid);
 		const keys = new Set<string>(),
@@ -187,6 +191,7 @@ async function unpack(file: Blob) {
 			ensure(item.path === dataPath(item.id), invalid);
 			const payload = checked(await json(item.path, limits.json), keys);
 			const w = payload.work;
+			ensure(raw.formatVersion === version || !w.checks, invalid);
 			ensure(
 				w.id === item.id && item.assets.length === w.images.length,
 				invalid,

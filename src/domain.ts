@@ -53,6 +53,7 @@ export type Preset = Entry & {
 	updatedAt: number;
 };
 export type Work = {
+	checks?: import("./checks").Inspection[];
 	presets: Preset[];
 	id: string;
 	title: string;

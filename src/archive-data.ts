@@ -1,3 +1,4 @@
+import { validateInspections, remapInspections } from "./checks";
 import { z } from "zod";
 import { ensure, id, validate, type Block, type Work } from "./domain";
 
@@ -7,7 +8,34 @@ const index = z.int().nonnegative();
 const category = z.union([key, z.literal("")]);
 const entry = { id: key, workId: key, name: text };
 const position = z.strictObject({ chapter: key, block: key.optional(), index });
+const timestamp = index.max(8640000000000000);
+const inspection = z.strictObject({
+	workId: key,
+	chapter: key,
+	type: z.literal("displayName"),
+	stale: z.boolean(),
+	inputs: z.array(z.strictObject({ block: key, person: key, name: text })),
+	results: z.array(
+		z.strictObject({
+			ids: z.tuple([key, key, key]),
+			approved: timestamp.nullable(),
+		}),
+	),
+	history: z
+		.array(
+			z.strictObject({
+				id: key,
+				ran: timestamp,
+				completed: timestamp.nullable(),
+				total: index,
+				accepted: index,
+				version: z.literal(1),
+			}),
+		)
+		.min(1),
+});
 const work = z.strictObject({
+	checks: z.array(inspection).optional(),
 	id: key,
 	title: text,
 	revision: index,
@@ -69,9 +97,9 @@ const block = z.strictObject({
 });
 const data = z.strictObject({ work, blocks: z.array(block) });
 export type Payload = { work: Work; blocks: Block[] };
-export const version = 1;
+export const version = 2;
 export const manifestSchema = z.strictObject({
-	formatVersion: z.literal(version),
+	formatVersion: z.union([z.literal(1), z.literal(version)]),
 	exportedAt: z.iso.datetime(),
 	works: z
 		.array(
@@ -109,6 +137,7 @@ export function checked(value: unknown, keys: Set<string>): Payload {
 		ensure(!keys.has(item.id), "データのIDが重複しています");
 		keys.add(item.id);
 	}
+	validateInspections(w, blocks, keys);
 	const pos = w.position;
 	if (pos) {
 		const chapter = blocks.filter((b) => b.chapter === pos.chapter);
@@ -170,6 +199,7 @@ export function reissue({ work: w, blocks }: Payload) {
 		w.position.chapter = ref(w.position.chapter);
 		if (w.position.block) w.position.block = ref(w.position.block);
 	}
+	remapInspections(w, keys, ref);
 	w.revision = 0;
 	w.updated = Date.now();
 	validate(w, blocks);

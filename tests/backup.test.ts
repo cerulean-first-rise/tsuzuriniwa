@@ -1,4 +1,7 @@
 import "fake-indexeddb/auto";
+import { approve, checkers, execute, lookup, status } from "../src/checks";
+import { recalculate } from "../src/store";
+import { removeWork } from "../src/remove-work";
 import { afterEach, it, expect, vi } from "vitest";
 import {
 	BlobWriter,
@@ -8,7 +11,7 @@ import {
 import { backup, restore } from "../src/backup";
 import { copyWork } from "../src/copy-work";
 import { assets, works, rows, sizes, openWork } from "../src/store";
-import { create, id, blank } from "../src/domain";
+import { create, id, blank, ensure, merge, split } from "../src/domain";
 
 afterEach(async () => {
 	vi.restoreAllMocks();
@@ -203,7 +206,7 @@ it.each(["未対応版", "パス", "不正参照", "型", "重複ID", "画像欠
 				rows: 1,
 			});
 		await add("manifest.json", {
-			formatVersion: reason === "未対応版" ? 2 : 1,
+			formatVersion: reason === "未対応版" ? 3 : 1,
 			exportedAt: new Date().toISOString(),
 			works: [a, b].map((w) => ({
 				id: w.id,
@@ -397,4 +400,238 @@ it("AT-WC04 ZIPの単作品JSON上限を超える原文をコピーできる", a
 	expect(
 		(await rows.where("workId").equals(next.id).first())?.rawText === text,
 	).toBe(true);
+});
+
+const checker = checkers[0];
+async function checkedChapter() {
+	const { w, b } = await fixture();
+	const s = await openWork(w.id, () => {});
+	const c = s.chapter;
+	const blocks = ["レオン", "王子", "レオン"].map((name, i) => ({
+		...b,
+		id: i ? id() : b.id,
+		sortOrder: i,
+		dialogue: { person: w.people[0].id, face: w.faces[0].id, name },
+	}));
+	const second = { ...w.chapters[0], id: id(), name: "後章", sortOrder: 1 };
+	await s.write(
+		{ ...w, chapters: [...w.chapters, second] },
+		[b],
+		[...blocks, { ...blocks[1], id: id(), chapter: second.id, sortOrder: 0 }],
+	);
+	const record = () => {
+		const r = lookup(s.work, c, checker.type);
+		ensure(r);
+		return r;
+	};
+	const run = () => execute(s, c, checker);
+	const accept = (yes = true) => approve(s, record(), record().results[0], yes);
+	expect(status(lookup(s.work, c, checker.type))).toBe("未実行");
+	await run();
+	expect(status(record())).toBe("確認中");
+	expect(record().results).toHaveLength(1);
+	return { s, c, record, run, accept, second };
+}
+it("AT-CK03 承認の継承・解除、無関係な編集、消滅後の再出現と実行履歴", async () => {
+	const { s, c, record, run, accept, second } = await checkedChapter();
+	const before = record();
+	await accept();
+	expect(status(record())).toBe("完了");
+	await expect(approve(s, before, before.results[0], true)).rejects.toThrow();
+	await s.replace({ ...s.current, rawText: "｜夜《よる》" });
+	const extra = { ...s.work.faces[0], id: id(), name: "別表情" };
+	await s.write({
+		...s.work,
+		faces: [...s.work.faces, extra],
+		chapters: s.work.chapters.map((x) => ({ ...x, name: "改名" })),
+	});
+	const current = s.current;
+	ensure(current.dialogue);
+	await s.replace({
+		...current,
+		dialogue: { ...current.dialogue, face: extra.id },
+	});
+	const [a, b, d] = s.blocks;
+	await s.edit([a, blank(s.work.id, c, "地の文"), b, d], 0);
+	await s.reorder(c, 1);
+	expect(status(record())).toBe("完了");
+	await run();
+	expect(record().history.map((h) => h.accepted)).toEqual([1, 1]);
+	await accept(false);
+	expect(record().history[0].completed).toBeNull();
+	await accept();
+	await execute(s, second.id, checker);
+	expect(status(lookup(s.work, second.id, checker.type))).toBe("完了");
+	await s.replace({ ...a, dialogue: null });
+	expect(status(record())).toBe("再チェック推奨");
+	await expect(accept(false)).rejects.toThrow();
+	await run();
+	expect(record().results).toHaveLength(0);
+	expect(record().history[0].completed).toBe(record().history[0].ran);
+	await s.history(false);
+	await run();
+	expect(record().history.map((h) => h.accepted)).toEqual([0, 0, 1, 1]);
+	expect(status(record())).toBe("確認中");
+});
+it("AT-CK04 章分割・結合・削除と履歴、削除済み画像の承認を復活させない", async () => {
+	const { s, c, record, accept, second } = await checkedChapter();
+	await accept();
+	await s.select(c, s.blocks[1].id);
+	await s.splitChapter(s.current.id, "分割先");
+	expect(record().stale).toBe(true);
+	const split = s.chapter;
+	expect(lookup(s.work, split, checker.type)).toBeUndefined();
+	await execute(s, split, checker);
+	await s.manage(split, "up");
+	expect(lookup(s.work, split, checker.type)).toBeUndefined();
+	expect(status(record())).toBe("完了");
+	await s.history(false);
+	expect(status(lookup(s.work, split, checker.type))).toBe("完了");
+	await s.history(false);
+	expect(status(record())).toBe("完了");
+	await s.manage(c, "clear");
+	expect(record().stale).toBe(true);
+	await s.history(false);
+	await s.manage(c, "down");
+	expect(lookup(s.work, c, checker.type)).toBeUndefined();
+	expect(lookup(s.work, second.id, checker.type)).toBeUndefined();
+	await s.history(false);
+	expect(status(record())).toBe("完了");
+	await s.manage(c, "remove");
+	expect(lookup(s.work, c, checker.type)).toBeUndefined();
+	await s.history(false);
+	expect(status(record())).toBe("完了");
+	await s.history(true);
+	await s.deleteImage(s.work.images[0].id);
+	await s.history(false);
+	expect(status(record())).toBe("再チェック推奨");
+	await expect(accept(false)).rejects.toThrow();
+});
+it("AT-CK05 個別・全件ZIP、全コピーでIDと承認を再構築し独立、素材のみは未実行", async () => {
+	const { s, c, record, accept, run } = await checkedChapter();
+	await accept();
+	await run();
+	const original = s.work;
+	expect(await sizes.get(original.id)).toEqual(await recalculate(original.id));
+	const archive = await backup();
+	const copies = [
+		await copyWork(original.id, "複製", false),
+		...(await restore(await backup(original.id))),
+		...(await restore(archive)).filter((x) => x.checks),
+	];
+	expect(copies).toHaveLength(3);
+	for (const copy of copies) {
+		const next = await openWork(copy.id, () => {});
+		const item = next.work.checks?.[0];
+		ensure(item);
+		expect(item.workId).toBe(copy.id);
+		expect(item.chapter).toBe(next.chapter);
+		expect(item.chapter).not.toBe(c);
+		expect(item.history).toHaveLength(2);
+		expect(item.history[0].id).not.toBe(record().history[0].id);
+		expect(item.results[0].ids).toEqual(next.blocks.map((b) => b.id));
+		expect(item.inputs.every((x) => x.person === next.work.people[0].id)).toBe(
+			true,
+		);
+		expect(status(item)).toBe("完了");
+		await execute(next, item.chapter, checker);
+		const latest = next.work.checks?.[0];
+		ensure(latest);
+		expect(status(latest)).toBe("完了");
+		await approve(next, latest, latest.results[0], false);
+		expect(status(next.work.checks?.[0])).toBe("確認中");
+		expect(await works.get(original.id)).toEqual(original);
+	}
+	expect((await copyWork(original.id, "続巻", true)).checks).toBeUndefined();
+	await s.edit(s.blocks.slice(1), 0);
+	const [stale] = await restore(await backup(original.id));
+	expect(status(stale.checks?.[0])).toBe("再チェック推奨");
+	expect(JSON.stringify(stale.checks)).not.toContain(record().inputs[0].block);
+	await removeWork(s.work, s.all.length);
+	expect(await works.get(original.id)).toBeUndefined();
+});
+it("AT-CK06 保存失敗で承認・履歴・容量を進めず、別セッションの結果を拒否", async () => {
+	const { s, record, accept, run } = await checkedChapter();
+	const other = await openWork(s.work.id, () => {});
+	const old = s.work,
+		cache = await sizes.get(old.id);
+	const fail = vi.spyOn(sizes, "put");
+	for (const action of [accept, run]) {
+		fail.mockRejectedValueOnce(Error("保存失敗"));
+		await expect(action()).rejects.toThrow("保存失敗");
+		expect(s.work).toEqual(old);
+		expect(await works.get(old.id)).toEqual(old);
+		expect(await sizes.get(old.id)).toEqual(cache);
+	}
+	await execute(other, s.chapter, checker);
+	await expect(accept()).rejects.toThrow("別画面");
+	expect(status(record())).toBe("確認中");
+});
+
+it("AT-CK07 移動・削除・人物変更と履歴、無関係な挿入を区別する", async () => {
+	const { s, record, run, accept } = await checkedChapter();
+	await accept();
+	const [a, b, c] = s.blocks;
+	await s.edit([c, b, a], 1);
+	expect(status(record())).toBe("再チェック推奨");
+	await run();
+	expect(status(record())).toBe("確認中");
+	await s.history(false);
+	expect(record().stale).toBe(true);
+	await s.history(true);
+	expect(record().stale).toBe(false);
+	await accept();
+	const person = { ...s.work.people[0], name: "ミリア", id: id() };
+	const face = { ...s.work.faces[0], person: person.id, id: id() };
+	await s.write({
+		...s.work,
+		people: [...s.work.people, person],
+		faces: [...s.work.faces, face],
+	});
+	const extra = {
+		...b,
+		id: id(),
+		dialogue: { person: person.id, face: face.id, name: "王子" },
+	};
+	await s.edit([c, extra, b, a], 0);
+	expect(status(record())).toBe("完了");
+	await run();
+	expect(record().history[0].accepted).toBe(1);
+	await s.replace({ ...s.blocks[2], dialogue: extra.dialogue });
+	expect(record().stale).toBe(true);
+	await s.history(false);
+	expect(status(record())).toBe("完了");
+	await s.edit(s.blocks.slice(1), 0);
+	expect(record().stale).toBe(true);
+	await s.history(false);
+	expect(status(record())).toBe("完了");
+});
+
+it("AT-CK09 分割片が未割当なら承認維持、会話同士の結合で再確認、戻すと復帰", async () => {
+	const { s, record, accept } = await checkedChapter();
+	await accept();
+	const [a, b, c] = s.blocks;
+	await s.edit([...split(a, 1), b, c], 0);
+	expect(status(record())).toBe("完了");
+	await s.history(false);
+	await s.edit([merge(a, b), c], 0);
+	expect(status(record())).toBe("再チェック推奨");
+	await s.history(false);
+	expect(status(record())).toBe("完了");
+	await s.history(true);
+	expect(status(record())).toBe("再チェック推奨");
+});
+it("AT-CK10 検査項目のない旧形式を未実行として開き、改変された検査参照を拒否", async () => {
+	const { w } = await fixture();
+	const [copy] = await restore(await backup(w.id));
+	expect(copy.checks).toBeUndefined();
+	const s = await openWork(copy.id, () => {});
+	await execute(s, s.chapter, checker);
+	expect(status(s.work.checks?.[0])).toBe("完了");
+	const bad = structuredClone(s.work);
+	ensure(bad.checks);
+	bad.checks[0].inputs[0].person = w.people[0].id;
+	await works.put(bad);
+	await expect(backup(copy.id)).rejects.toThrow();
+	await expect(copyWork(copy.id, "誤参照", false)).rejects.toThrow();
 });

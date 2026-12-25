@@ -1,3 +1,5 @@
+import { Review, CheckStatus, type Target } from "./review";
+import { checkers, lookup } from "./checks";
 import { ChapterGrip } from "./chapter-grip";
 import { Removal, ChapterMenu } from "./management";
 import type { Capacity } from "./capacity";
@@ -27,6 +29,10 @@ function App() {
 	const [title, type] = useState("");
 	const [error, fail] = useState("");
 	const [loading, wait] = useState(false);
+	const [target, inspect] = useState<Target>();
+	const [statuses, toggle] = useState(false);
+	const returning =
+		target && s?.work.chapters.some((c) => c.id === target.chapter);
 	const [page, go] = useState("章一覧");
 	const [locked, lock] = useState(false);
 	const [editing, edit] = useState(false);
@@ -46,6 +52,8 @@ function App() {
 			highlight(undefined);
 			itemsSet(await list());
 			set(undefined);
+			inspect(undefined);
+			toggle(false);
 			go("章一覧");
 			edit(false);
 			window.scrollTo(0, 0);
@@ -253,10 +261,23 @@ function App() {
 								disabled={s.busy || loading || locked}
 								type="button"
 								onClick={() =>
-									s.run(() => (page === "章一覧" ? home() : go("章一覧")))
+									s.run(() => {
+										if (page === "章一覧") return home();
+										if (page === "編集" && returning) go("チェック");
+										else {
+											inspect(undefined);
+											go("章一覧");
+										}
+										window.scrollTo(0, 0);
+									})
 								}
 							>
-								‹ {page === "章一覧" ? "作品棚" : "章一覧"}
+								‹{" "}
+								{page === "章一覧"
+									? "作品棚"
+									: page === "編集" && returning
+										? target.checker.label
+										: "章一覧"}
 							</button>
 							<b>
 								{page === "編集"
@@ -272,7 +293,10 @@ function App() {
 						</nav>
 					)}
 					{s.error && (
-						<aside role="alert">
+						<aside
+							role="alert"
+							className={page === "章一覧" ? "chapter-alert" : undefined}
+						>
 							{s.status}　{s.error}
 							<button
 								className="primary"
@@ -302,12 +326,48 @@ function App() {
 					>
 						{page === "章一覧" ? (
 							<Chapters
+								statuses={statuses}
+								toggle={toggle}
+								check={(t) => {
+									inspect(t);
+									go("チェック");
+									window.scrollTo(0, 0);
+								}}
 								s={s}
 								go={(p) => {
 									edit(false);
 									go(p);
 									window.scrollTo(0, 0);
 								}}
+							/>
+						) : page === "作品設定" ? (
+							<section>
+								<h1>作品設定</h1>
+								<div className="card">
+									<label>
+										<input
+											type="checkbox"
+											checked={s.work.show}
+											onChange={() =>
+												s.run(() => s.write({ ...s.work, show: !s.work.show }))
+											}
+										/>
+										読者に名前を表示
+									</label>
+								</div>
+							</section>
+						) : page === "チェック" && target ? (
+							<Review
+								s={s}
+								target={target}
+								edit={(key) =>
+									s.run(async () => {
+										await s.select(target.chapter, key);
+										edit(true);
+										go("編集");
+										jump(key);
+									})
+								}
 							/>
 						) : page === "素材" ? (
 							<Library s={s} />
@@ -334,7 +394,19 @@ function App() {
 		</main>
 	);
 }
-function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
+function Chapters({
+	s,
+	go,
+	check,
+	statuses,
+	toggle,
+}: {
+	check: (t: Target) => void;
+	statuses: boolean;
+	toggle: (v: boolean) => void;
+	s: Session;
+	go: (p: string) => void;
+}) {
 	const [key, choose] = useState(""),
 		[name, type] = useState("");
 	const w = s.work;
@@ -355,13 +427,16 @@ function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
 				<button type="button" onClick={() => go("素材")}>
 					人物・顔グラ管理
 				</button>
+				<button type="button" disabled={locked} onClick={() => go("作品設定")}>
+					<span aria-hidden="true">⚙ </span>作品設定
+				</button>
 				<label>
 					<input
 						type="checkbox"
-						checked={w.show}
-						onChange={() => s.run(() => s.write({ ...w, show: !w.show }))}
+						checked={statuses}
+						onChange={(e) => toggle(e.target.checked)}
 					/>
-					読者に名前を表示
+					チェック状況を表示
 				</label>
 			</div>
 			<div className="row">
@@ -409,7 +484,24 @@ function Chapters({ s, go }: { s: Session; go: (p: string) => void }) {
 						</span>
 						<span aria-hidden="true" className="book-arrow" />
 					</button>
+					{statuses && (
+						<div className="chapter-checks">
+							{checkers.map((checker) => (
+								<button
+									key={checker.type}
+									type="button"
+									className="wide"
+									disabled={locked}
+									onClick={() => check({ checker, chapter: c.id })}
+								>
+									{checker.label}
+									<CheckStatus record={lookup(w, c.id, checker.type)} />
+								</button>
+							))}
+						</div>
+					)}
 					<ChapterMenu
+						check={(checker) => check({ checker, chapter: c.id })}
 						rename={() => {
 							choose(c.id);
 							type(c.name);

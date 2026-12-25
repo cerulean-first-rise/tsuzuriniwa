@@ -23,7 +23,13 @@ export async function copyWork(
 				: original.chapters;
 			const payload = checked(
 				{
-					work: { ...original, chapters, title, position: undefined },
+					work: {
+						...original,
+						chapters,
+						title,
+						position: undefined,
+						checks: materialsOnly ? undefined : original.checks,
+					},
 					blocks: materialsOnly
 						? []
 						: order(
