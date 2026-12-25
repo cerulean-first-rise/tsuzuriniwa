@@ -20,6 +20,10 @@ test("AT-WC01/02 作品棚で取消、二重送信、同名コピー、続巻と
 	await tap("‹ 章一覧");
 	await tap("‹ 作品棚");
 	await expect(cards.locator(".capacity")).toBeVisible();
+	await p.getByText("バックアップ・復元", { exact: true }).click();
+	await tap("ZIPを作成");
+	const save = p.getByRole("button", { name: "ZIPを保存" });
+	await expect(save).toBeVisible();
 	const old = await total.evaluate((el: HTMLProgressElement) => el.value);
 	await tap("作品をコピー");
 	await expect(title).toHaveValue("花（コピー）");
@@ -30,6 +34,7 @@ test("AT-WC01/02 作品棚で取消、二重送信、同名コピー、続巻と
 	).toBeDisabled();
 	await tap("キャンセル");
 	await expect(cards).toHaveCount(1);
+	await expect(save).toBeVisible();
 	await tap("作品をコピー");
 	await title.fill("花");
 	await dialog.locator("form").evaluate((form: HTMLFormElement) => {
@@ -37,6 +42,7 @@ test("AT-WC01/02 作品棚で取消、二重送信、同名コピー、続巻と
 		form.requestSubmit();
 	});
 	await expect(cards).toHaveCount(2);
+	await expect(p.locator("details").getByText("ZIPを保存")).toHaveCount(0);
 	await expect(cards.first().getByRole("status")).toBeVisible();
 	await expect(cards.first().locator(".capacity")).toBeVisible();
 	await expect

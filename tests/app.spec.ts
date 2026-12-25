@@ -2585,3 +2585,156 @@ test("AT-CK01 章の表示名チェック・個別承認と編集復帰・作品
 	await tap("作品設定");
 	await expect(p.getByLabel("読者に名前を表示")).not.toBeChecked();
 });
+
+test("AT-FINAL01 320pxで制作から章再編・承認・ZIP v2復元・編集再開まで", async ({
+	page: p,
+}) => {
+	test.setTimeout(120000);
+	await p.setViewportSize({ width: 320, height: 700 });
+	const { create, tap, fill, paste, face, selectImage } = ui(p);
+	const fits = async () =>
+		expect(
+			await p.evaluate(() => document.documentElement.scrollWidth),
+		).toBeLessThanOrEqual(320);
+	await create("合成の庭");
+	await fill("章タイトル", "星空");
+	await tap("章を作成");
+	const chapter = p.locator(".chapter-card").filter({ hasText: "星空" });
+	await chapter.locator(".link").click();
+	await paste("「星」\n「月」\n「空」");
+	await tap("‹ 章一覧");
+	await tap("人物・顔グラ管理");
+	await fill("内部管理名", "レオン");
+	await tap("人物を登録");
+	await selectImage();
+	await selectImage(288, 144);
+	await tap("画像を登録");
+	const select = p.getByLabel("元画像", { exact: true });
+	await expect(select.locator("option")).toHaveCount(2);
+	await select.selectOption({ index: 0 });
+	await p.getByPlaceholder("表情名").fill("微笑");
+	await fill("プリセット名", "日常");
+	await tap("プリセットを保存");
+	await select.selectOption({ index: 1 });
+	await tap("プリセットを読み込む");
+	await expect(p.getByPlaceholder("表情名")).toHaveValue("微笑");
+	await tap("表情を登録");
+	await expect(
+		p.locator(".strip").getByText("微笑", { exact: true }),
+	).toContainText("微笑");
+	await fits();
+	await tap("‹ 章一覧");
+	await chapter.locator(".link").click();
+	for (const [i, n] of ["レオン", "王子", "レオン"].entries()) {
+		await p.locator("article").nth(i).locator(".link").click();
+		await face("微笑");
+		await fill("表示名", n);
+	}
+	await fill("本文", "「空」\n　夜 ");
+	await tap("装飾");
+	await tap("空");
+	await tap("空");
+	await tap("傍点");
+	await fits();
+	await p.locator("article.selected summary").click();
+	await tap("ここから新しい章にする");
+	await p.getByRole("dialog").getByRole("textbox").fill("続き");
+	await tap("章を分割");
+	await tap("‹ 章一覧");
+	const last = p.locator(".chapter-card").last();
+	await last.locator("summary").click();
+	p.once("dialog", (d) => d.accept());
+	await last.getByRole("button", { name: "上の章と結合" }).click();
+	await expect(chapter).toContainText("3 ブロック");
+	await chapter.locator("summary").click();
+	await chapter.getByRole("button", { name: "上へ移動" }).click();
+	await expect(p.locator(".chapter-card").first()).toContainText("星空");
+	await chapter.locator(".link").click();
+	await p.locator("article").last().locator(".link").click();
+	await tap("読者画面");
+	await expect(p.locator(".paper .dots")).toHaveText("空");
+	await fits();
+	await tap("‹ 編集に戻る");
+	await tap("‹ 章一覧");
+	await p.getByLabel("チェック状況を表示").check();
+	await chapter.locator(".chapter-checks button").click();
+	await tap("チェック実行");
+	await p.locator(".finding").click();
+	await tap("問題なし・承認して次へ");
+	await tap("再チェック");
+	await expect(p.locator(".finding")).toContainText("承認済");
+	await tap("‹ 章一覧");
+	await tap("‹ 作品棚");
+	await p.getByText("バックアップ・復元", { exact: true }).click();
+	await p.getByLabel("バックアップ対象").selectOption({ index: 1 });
+	await tap("ZIPを作成");
+	const [download] = await Promise.all([
+		p.waitForEvent("download"),
+		tap("ZIPを保存"),
+	]);
+	await p.getByLabel("復元するZIP").setInputFiles(await download.path());
+	await tap("新しい作品として復元");
+	await expect(p.getByRole("status")).toContainText("1作品を新しく追加");
+	await fits();
+	await p.reload();
+	await tap("続きから編集");
+	await expect(p.getByLabel("本文", { exact: true })).toHaveValue(
+		"「《《空》》」\n　夜 ",
+	);
+	await expect(p.getByLabel("表示名", { exact: true })).toHaveValue("レオン");
+	await fill("本文", "復元先の追記");
+	await tap("‹ 章一覧");
+	await p.getByLabel("チェック状況を表示").check();
+	await expect(chapter.locator(".chapter-checks")).toContainText("完了");
+	await tap("‹ 作品棚");
+	await p
+		.locator(".book")
+		.last()
+		.getByRole("button", { name: "続きから編集" })
+		.click();
+	await expect(p.getByLabel("本文", { exact: true })).toHaveValue(
+		"「《《空》》」\n　夜 ",
+	);
+});
+
+test("AT-FINAL02 離脱時の保存と競合時のドラフト保護", async ({ page: p }) => {
+	const { create, tap, fill, paste } = ui(p);
+	await create();
+	await p.locator(".chapter-card .link").click();
+	await paste("初稿");
+	await p.locator("article .link").click();
+	await expect(p.getByRole("status")).toHaveText("保存済み");
+	const leave = () =>
+		p.evaluate(
+			() =>
+				!window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+		);
+	expect(await leave()).toBe(false);
+	await p.clock.install();
+	await p.clock.pauseAt(new Date(Date.now() + 2000));
+	await fill("本文", "　保存\n済 ");
+	expect(await leave()).toBe(true);
+	await p.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+	await expect(p.getByRole("status")).toHaveText("保存済み");
+	expect(await leave()).toBe(false);
+	await p.clock.resume();
+	const other = await p.context().newPage();
+	await other.goto(url);
+	await ui(other).tap("続きから編集");
+	await expect(other.getByLabel("本文", { exact: true })).toHaveValue(
+		"　保存\n済 ",
+	);
+	await ui(other).fill("本文", "新しい版");
+	await ui(other).tap("‹ 章一覧");
+	await expect(other.locator(".chapter-card")).toBeVisible();
+	await fill("本文", "競合原稿");
+	await tap("‹ 章一覧");
+	await expect(p.getByRole("alert")).toContainText("別画面");
+	await expect(p.getByLabel("本文", { exact: true })).toHaveValue("競合原稿");
+	expect(await leave()).toBe(true);
+	await other.reload();
+	await ui(other).tap("続きから編集");
+	await expect(other.getByLabel("本文", { exact: true })).toHaveValue(
+		"新しい版",
+	);
+});

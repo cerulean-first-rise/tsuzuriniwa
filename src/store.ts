@@ -474,13 +474,14 @@ export class Session {
 		this.status = "未保存";
 		this.render();
 		clearTimeout(this.timer);
-		this.timer = setTimeout(() => {
-			if (!this.busy && !this.error)
-				this.flush().catch(() => {
-					this.retry = () => this.run(() => {});
-					this.render();
-				});
-		}, 500);
+		this.timer = setTimeout(() => this.autosave(), 500);
+	}
+	autosave() {
+		if (!this.draft || this.pending || this.busy || this.error) return;
+		this.flush().catch(() => {
+			this.retry = () => this.run(() => {});
+			this.render();
+		});
 	}
 	clearError() {
 		if (!this.error) return;

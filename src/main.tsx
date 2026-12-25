@@ -64,6 +64,26 @@ function App() {
 			.then(itemsSet)
 			.catch((e) => fail(String(e)));
 	}, []);
+	useEffect(() => {
+		if (!s) return;
+		const save = () => s.autosave();
+		const visibility = () => {
+			if (document.hidden) save();
+		};
+		const warn = (event: BeforeUnloadEvent) => {
+			if (!s.draft && !s.manuscript) return;
+			event.preventDefault();
+			event.returnValue = true;
+		};
+		document.addEventListener("visibilitychange", visibility);
+		window.addEventListener("pagehide", save);
+		window.addEventListener("beforeunload", warn);
+		return () => {
+			document.removeEventListener("visibilitychange", visibility);
+			window.removeEventListener("pagehide", save);
+			window.removeEventListener("beforeunload", warn);
+		};
+	}, [s]);
 	async function enter(key: string, resume = false) {
 		const session = await openWork(key, render);
 		if (resume) {
@@ -130,6 +150,7 @@ function App() {
 								if (result) {
 									itemsSet((prev) => [result, ...(prev ?? [])]);
 									highlight(result.id);
+									refresh();
 									requestAnimationFrame(() =>
 										document
 											.getElementById(`work-${result.id}`)

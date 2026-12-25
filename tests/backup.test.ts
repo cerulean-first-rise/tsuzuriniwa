@@ -635,3 +635,117 @@ it("AT-CK10 検査項目のない旧形式を未実行として開き、改変�
 	await expect(backup(copy.id)).rejects.toThrow();
 	await expect(copyWork(copy.id, "誤参照", false)).rejects.toThrow();
 });
+
+it("AT-FINAL03 ZIP v2の論理同一性と容量書込時の全件ロールバック", async () => {
+	const { s, accept, run } = await checkedChapter();
+	await accept();
+	await run();
+	async function snapshotWork(session: typeof s) {
+		const { work: w, all } = session;
+		const ids = [
+			w,
+			...w.chapters,
+			...w.people,
+			...w.categories,
+			...w.images,
+			...w.faces,
+			...w.presets,
+			...all,
+			...(w.checks ?? []).flatMap((c) => c.history),
+		].map((x) => x.id);
+		const refs = new Map(ids.map((key, i) => [key, `ref-${i}`]));
+		const images = await Promise.all(
+			w.images.map(async (meta) => {
+				const asset = await assets.get(meta.id);
+				ensure(asset);
+				return { ...asset, bytes: Array.from(new Uint8Array(asset.bytes)) };
+			}),
+		);
+		// Compare the entire fixture with stable identity labels, including every reference.
+		const logical = JSON.parse(
+			JSON.stringify(
+				{ work: { ...w, revision: 0, updated: 0 }, all, images },
+				(_, v) => refs.get(v) ?? v,
+			),
+		);
+		return { ids, logical };
+	}
+	const source = await snapshotWork(s);
+	const all = await backup();
+	const before = await snapshot(),
+		capacity = await sizes.toArray();
+	vi.spyOn(sizes, "bulkPut").mockImplementationOnce(() => {
+		throw Error("容量不足");
+	});
+	await expect(restore(all)).rejects.toThrow("保存に失敗");
+	expect(await snapshot()).toEqual(before);
+	expect(await sizes.toArray()).toEqual(capacity);
+	for (const zip of [all, await backup(s.work.id)]) {
+		const added = await restore(zip);
+		const copy = added.find((x) => x.checks);
+		ensure(copy);
+		const next = await snapshotWork(await openWork(copy.id, () => {}));
+		expect(next.ids.some((k) => source.ids.includes(k))).toBe(false);
+		expect(next.logical).toEqual(source.logical);
+		expect(await sizes.get(copy.id)).toEqual(await recalculate(copy.id));
+		expect(await snapshotWork(await openWork(s.work.id, () => {}))).toEqual(
+			source,
+		);
+	}
+});
+
+it("AT-FINAL04 現行エクスポータに依存しない固定の旧形式v1を復元", async () => {
+	const key = "1".repeat(32),
+		chapter = "2".repeat(32),
+		block = "3".repeat(32);
+	const path = `works/${key}/data.json`;
+	const writer = new ZipWriter(new BlobWriter(), {
+		level: 0,
+		useWebWorkers: false,
+	});
+	const add = (name: string, value: unknown) =>
+		writer.add(
+			name,
+			new Uint8ArrayReader(new TextEncoder().encode(JSON.stringify(value))),
+		);
+	await add("manifest.json", {
+		formatVersion: 1,
+		exportedAt: "2026-12-24T01:02:03.000Z",
+		works: [{ id: key, path, assets: [] }],
+	});
+	const rawText = "　旧稿\r\n\n｜星《ほし》 ";
+	await add(path, {
+		work: {
+			id: key,
+			title: "旧稿",
+			revision: 1,
+			updated: 1,
+			show: false,
+			position: { chapter, block, index: 0 },
+			chapters: [{ id: chapter, workId: key, name: "初章", sortOrder: 0 }],
+			people: [],
+			categories: [],
+			images: [],
+			faces: [],
+			presets: [],
+		},
+		blocks: [
+			{
+				id: block,
+				workId: key,
+				chapter,
+				sortOrder: 0,
+				kind: "地の文",
+				manual: false,
+				dialogue: null,
+				rawText,
+			},
+		],
+	});
+	const [w] = await restore(await writer.close());
+	const s = await openWork(w.id, () => {});
+	expect(s.current.rawText).toBe(rawText);
+	expect(s.current.id).not.toBe(block);
+	expect(s.work.show).toBe(false);
+	expect(status(lookup(w, s.chapter, checker.type))).toBe("未実行");
+});
