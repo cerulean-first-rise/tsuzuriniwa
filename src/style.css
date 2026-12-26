@@ -239,36 +239,49 @@ aside {
 .marked {
 	text-decoration: underline dotted;
 }
+.backdrop {position:absolute; inset:0;}
+.library-menu, .image-list {
+ display: grid;
+ gap: 8px;
+ margin-block: 14px;
+}
+.library-menu button {padding: 16px; min-height:60px}
+.image-row {
+ display:grid;
+ grid-template-columns:56px minmax(0,1fr) 8px;
+ align-items:center;
+ gap:10px;
+ text-align:left;
+ margin:0;
+ padding:8px 12px 8px 8px;
+}
+.image-row[aria-current=true] {border-color: var(--selection); box-shadow:inset 0 0 0 1px var(--selection)}
+.image-row canvas {width:56px;height:56px;object-fit:contain;border-radius:6px}
+.image-row small {margin:2px 0 0}
+.sheet-editor h2 {margin:0 0 6px}
+.sheet-editor details {margin:12px 0}
+.sheet-editor summary {margin:0}
 .grid {
-	border: none;
-	margin-inline: 0;
-	position: relative;
-	padding: 0;
-	width: 100%;
-	min-height: 0;
-	overflow: hidden;
+ display:grid;
+ align-items:stretch;
+ gap:4px;
+ margin: 12px 0;
 }
-.grid canvas {
-	display: block;
-	width: 100%;
+.grid button {
+ display:flex;
+ flex-direction:column;
+ align-items:center;
+ padding:4px 2px;
+ margin:0;
+ font-size:13px;
+ line-height:1.35;
 }
-.grid span,
-.grid i,
-.backdrop {
-	position: absolute;
-	inset: 0;
-}
-.grid span {
-	background-image:
-		linear-gradient(#fff 1px, transparent 1px),
-		linear-gradient(90deg, #fff 1px, transparent 1px);
-}
-.grid i {
-	box-shadow:
-		inset 0 0 0 3px var(--selection),
-		inset 0 0 0 5px white;
-	background: rgb(180 221 255 / 22%);
-}
+.grid canvas {width:100%;max-width:144px;aspect-ratio:1;object-fit:contain;border-radius:6px}
+.grid small {margin:2px 0 0;font-size:12px;font-weight:400;line-height:1.4}
+.grid [data-state="入力中"] {color:#844806;font-weight:700}
+.grid [data-state="登録済み"] {color:var(--action);font-weight:700}
+.cell-label {max-width:100%; margin-top:3px}
+
 .strip {
 	overflow-x: auto;
 	padding: 6px 0;
@@ -416,8 +429,7 @@ main:has(textarea:focus, input:not([type="range"]):focus) .ends {
 .tools button {
 	padding-inline: 6px;
 }
-.face-settings,
-.presets {
+.face-settings {
 	background: #f3f7f4;
 	border: 1px solid #ceded8;
 	border-radius: 14px;
@@ -427,22 +439,6 @@ main:has(textarea:focus, input:not([type="range"]):focus) .ends {
 .face-settings > .facebtn {
 	width: 100%;
 	justify-content: center;
-}
-.presets h3 {
-	margin: 0 0 8px;
-	font-size: 17px;
-}
-.cell-label {
-	position: absolute;
-	transform: translateY(-100%);
-	padding: 1px 3px;
-	font-size: 12px;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	background: #173134cc;
-	color: white;
-	pointer-events: none;
 }
 .person-form small {margin-bottom:14px}
 .category-manager {

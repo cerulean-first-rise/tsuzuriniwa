@@ -88,6 +88,8 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 		if (title === "別作品") await tap("‹ 作品棚");
 	}
 	await tap("人物・顔グラ管理");
+	await tap("元画像");
+	await tap("＋ 画像を追加");
 	await p.getByLabel("画像ファイル").evaluate((el) => {
 		const data = new DataTransfer(),
 			c = document.createElement("canvas");
@@ -110,6 +112,23 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 		await tap("画像を登録");
 		await p.getByText(/300件の画像を登録しました/).waitFor({ timeout: 180000 });
 	});
+	const listStats = await measure("imageList300", async () => {
+		await tap("‹ 元画像");
+		await expect(p.locator(".image-row")).toHaveCount(300);
+		await expect(p.locator(".image-row canvas").first()).toHaveJSProperty(
+			"width",
+			128,
+		);
+	});
+	expect(listStats.reads).toBeGreaterThan(0);
+	expect(listStats.reads).toBeLessThan(30);
+	const searchStats = await measure("imageSearch300", async () => {
+		await p.getByLabel("ファイル名検索").fill("顔299.");
+		await expect(p.locator(".image-row")).toHaveCount(1);
+		await expect(p.locator(".image-row canvas")).toHaveJSProperty("width", 128);
+	});
+	expect(searchStats.reads).toBeLessThan(20);
+	await tap("‹ 管理メニュー");
 	await tap("‹ 章一覧");
 	await tap("‹ 作品棚");
 	await p.locator(".book").first().waitFor();

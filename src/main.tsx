@@ -10,12 +10,18 @@ import type { Capacity } from "./capacity";
 import { CopyDialog } from "./copy-dialog";
 import { Meter, useCapacity } from "./capacity-view";
 import { BackupPanel } from "./backup-panel";
-import { useEffect, useReducer, useState } from "react";
+import {
+	useEffect,
+	useReducer,
+	useState,
+	useRef,
+	useLayoutEffect,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { create, id, ensure, type Work } from "./domain";
 import { addWork, list, openWork, rows, type Session } from "./store";
 import { Editor, Reader, jump } from "./pages";
-import { Library } from "./faces";
+import { Library, type LibraryScreen } from "./faces";
 
 function App() {
 	const [, render] = useReducer((n) => n + 1, 0);
@@ -40,12 +46,34 @@ function App() {
 		target && s?.work.chapters.some((c) => c.id === target.chapter);
 	const [page, go] = useState("章一覧");
 	const [locked, lock] = useState(false);
+	const [screen, setScreen] = useState<LibraryScreen>("管理メニュー");
+	const libraryDirty = useRef(false);
+	const scroll = useRef<Partial<Record<LibraryScreen, number>>>({});
+	function navigate(next: LibraryScreen) {
+		scroll.current[screen] = window.scrollY;
+		s?.clearError();
+		setScreen(next);
+	}
+	useLayoutEffect(() => {
+		if (page === "素材")
+			window.scrollTo(
+				0,
+				screen === "表情設定" || screen === "画像を追加"
+					? 0
+					: (scroll.current[screen] ?? 0),
+			);
+		else scroll.current = {};
+	}, [screen, page]);
+	const parent =
+		screen === "画像を追加" || screen === "表情設定"
+			? "元画像"
+			: "管理メニュー";
 	const [personForm, editPerson] = useState<PersonDraft>();
 	const personDirty = personForm && personChanged(personForm);
 	function closePerson() {
 		editPerson(undefined);
 		s?.clearError();
-		window.scrollTo(0, 0);
+		window.scrollTo(0, scroll.current.人物 ?? 0);
 	}
 	function cancelPerson() {
 		if (
@@ -320,26 +348,43 @@ function App() {
 								onClick={
 									personForm
 										? cancelPerson
-										: () =>
-												s.run(() => {
-													if (page === "章一覧") return home();
-													if (page === "編集" && returning) go("チェック");
-													else {
-														inspect(undefined);
-														go("章一覧");
+										: page === "素材" && screen !== "管理メニュー"
+											? () => navigate(parent)
+											: page === "素材"
+												? () => {
+														if (
+															!libraryDirty.current ||
+															window.confirm(
+																"管理画面の未確定入力を破棄して章一覧へ戻りますか？",
+															)
+														)
+															s.run(() => {
+																go("章一覧");
+																window.scrollTo(0, 0);
+															});
 													}
-													window.scrollTo(0, 0);
-												})
+												: () =>
+														s.run(() => {
+															if (page === "章一覧") return home();
+															if (page === "編集" && returning) go("チェック");
+															else {
+																inspect(undefined);
+																go("章一覧");
+															}
+															window.scrollTo(0, 0);
+														})
 								}
 							>
 								‹{" "}
 								{personForm
 									? "人物一覧"
-									: page === "章一覧"
-										? "作品棚"
-										: page === "編集" && returning
-											? target.checker.label
-											: "章一覧"}
+									: page === "素材" && screen !== "管理メニュー"
+										? parent
+										: page === "章一覧"
+											? "作品棚"
+											: page === "編集" && returning
+												? target.checker.label
+												: "章一覧"}
 							</button>
 							<b>
 								{page === "編集"
@@ -433,6 +478,12 @@ function App() {
 							<Library
 								s={s}
 								form={personForm}
+								screen={screen}
+								navigate={navigate}
+								dirty={libraryDirty}
+								remember={() => {
+									scroll.current.人物 = window.scrollY;
+								}}
 								edit={editPerson}
 								cancel={cancelPerson}
 								close={closePerson}

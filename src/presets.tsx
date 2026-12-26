@@ -53,7 +53,6 @@ export function Presets({
 	}
 	return (
 		<section className="presets">
-			<h3>表情配置プリセット</h3>
 			{preset && (
 				<>
 					<select

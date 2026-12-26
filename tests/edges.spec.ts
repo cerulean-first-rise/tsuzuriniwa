@@ -84,6 +84,7 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 	await fill("章タイトル", "後章");
 	await tap("章を作成");
 	await tap("人物・顔グラ管理");
+	await tap("人物");
 	await p.getByText("人物カテゴリを作成", { exact: true }).click();
 	await p.getByPlaceholder("人物カテゴリ名").fill("主人公");
 	await tap("カテゴリ追加");
@@ -101,8 +102,11 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 	await fill("別名（任意・1行に1つ）", "旅人");
 	await tap("人物を登録");
 	await expect(
-		p.getByRole("heading", { name: "人物・顔グラ管理" }),
+		p.getByRole("heading", { name: "人物", exact: true }),
 	).toBeVisible();
+	await tap("‹ 管理メニュー");
+	await tap("元画像");
+	await tap("＋ 画像を追加");
 	await p.locator("input[type=file]").evaluate(async (el) => {
 		const c = document.createElement("canvas");
 		c.width = 80;
@@ -116,15 +120,18 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 		el.dispatchEvent(new Event("change", { bubbles: true }));
 	});
 	await tap("画像を登録");
+	await tap("表情を設定");
 	await p.getByLabel("人物を選択").selectOption({ label: "美咲" });
 	for (const name of ["通常", "笑顔", "喜び", "驚き", "悲しみ"]) {
 		await p.getByPlaceholder("表情名").fill(name);
 		await tap("表情を登録");
 		await expect(
-			p.locator(".strip").getByText(name, { exact: true }),
+			p.locator(".grid").getByText(name, { exact: true }),
 		).toBeVisible();
 		await expect(p.getByPlaceholder("表情名")).toHaveValue(name);
 	}
+	await tap("‹ 元画像");
+	await tap("‹ 管理メニュー");
 	await tap("‹ 章一覧");
 	for (const chapter of [/無題の章/, /後章/]) {
 		await p.getByRole("button", { name: chapter }).click();
@@ -156,6 +163,7 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 	await expect(p.getByLabel("表示名")).toHaveValue("その後");
 	await tap("‹ 章一覧");
 	await tap("人物・顔グラ管理");
+	await tap("人物");
 	await tap("美咲");
 	await fill("人物名（管理用）", "内部名変更");
 	await fill("標準表示名", "変更");
@@ -163,6 +171,7 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 		.getByRole("textbox", { name: "別名（任意・1行に1つ）" })
 		.fill("新しい別名");
 	await tap("人物を更新");
+	await tap("‹ 管理メニュー");
 	await tap("‹ 章一覧");
 	for (const visible of [false, true]) {
 		await tap("作品設定");
