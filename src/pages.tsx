@@ -63,15 +63,34 @@ export const Story = memo(function Story({
 }) {
 	const d = b.dialogue;
 	return (
+		<StoryBody
+			portrait={d && <Portrait s={s} face={d.face} />}
+			name={s.work.show ? d?.name : undefined}
+		>
+			{children ?? <Text raw={b.rawText} />}
+		</StoryBody>
+	);
+});
+
+export function StoryBody({
+	portrait,
+	name,
+	children,
+}: {
+	portrait?: ReactNode;
+	name?: string;
+	children: ReactNode;
+}) {
+	return (
 		<span className="story reading">
-			{d && <Portrait s={s} face={d.face} />}
+			{portrait}
 			<span>
-				{d?.name && s.work.show && <b className="name">{d.name}</b>}
-				{children ?? <Text raw={b.rawText} />}
+				{name && <b className="name">{name}</b>}
+				{children}
 			</span>
 		</span>
 	);
-});
+}
 function Mark({
 	b,
 	save,

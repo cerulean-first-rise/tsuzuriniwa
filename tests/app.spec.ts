@@ -2752,7 +2752,7 @@ test("AT-TYPE01 本文2書体と全13サイズの実表示、保存・再開と�
 	test.setTimeout(150000);
 	const { create, tap, btn, fill, people, face } = ui(p);
 	const widths = [320, 375, 390, 768, 1280];
-	const sample = ".reading-example .reading";
+	const sample = ".reading-example .reading:first-of-type";
 	const settings = p.getByLabel("文字サイズ");
 	const chapter = p.locator(".chapter-card .link");
 	const text =
@@ -2776,7 +2776,7 @@ test("AT-TYPE01 本文2書体と全13サイズの実表示、保存・再開と�
 		await expect(btn(font)).toHaveAttribute("aria-pressed", "true");
 		await expect(p.getByRole("alert")).toHaveCount(0);
 		const family = font === "明朝体" ? "綴り庭明朝" : "綴り庭ゴシック";
-		await expect(p.locator(".reading-example .text")).toHaveCSS(
+		await expect(p.locator(".reading-example .text").first()).toHaveCSS(
 			"font-family",
 			new RegExp(family),
 		);
@@ -2796,6 +2796,19 @@ test("AT-TYPE01 本文2書体と全13サイズの実表示、保存・再開と�
 			for (const width of widths) {
 				await p.setViewportSize({ width, height: 740 });
 				const result = await readingLayout(p, sample);
+				const dialogue = await readingLayout(
+					p,
+					".reading-example .reading:last-of-type",
+				);
+				expect(dialogue).toMatchObject({
+					font: result.font,
+					size: result.size,
+					leading: result.leading,
+					spacing: result.spacing,
+					width: result.width - 80,
+					portrait: 68,
+					gap: 12,
+				});
 				expect(result.font).toContain(family);
 				expect(result.size).toBe(`${size}px`);
 				expect(result.leading).toBe(`${size * 2}px`);
@@ -2920,7 +2933,7 @@ test("AT-TYPE05 ゴシック読込が未完了でも保存・移動・再開と�
 	await expect(btn("ゴシック体")).toHaveAttribute("aria-pressed", "true");
 	await expect(size).toHaveValue("22");
 	await tap("明朝体");
-	await expect(p.locator(".reading-example .text")).toHaveCSS(
+	await expect(p.locator(".reading-example .text").first()).toHaveCSS(
 		"font-family",
 		/綴り庭明朝/,
 	);
@@ -2936,7 +2949,7 @@ test("AT-TYPE06 遅れたフォント処理が新しい設定や別作品に影�
 	const { create, tap, btn } = ui(p);
 	await create();
 	await tap("作品設定");
-	const example = p.locator(".reading-example .text");
+	const example = p.locator(".reading-example .text").first();
 	await expect(example).toHaveCSS("font-family", /綴り庭明朝/);
 	const delayed = await p.evaluateHandle(() => {
 		const fonts = document.fonts;
@@ -2976,4 +2989,70 @@ test("AT-TYPE06 遅れたフォント処理が新しい設定や別作品に影�
 		await expect(example).toHaveCSS("font-family", /綴り庭明朝/);
 		await expect(example).toHaveCSS("font-size", "24px");
 	}
+});
+
+test("AT-TYPE07 地の文と会話を縦に表示し、名前を切り替えても素材を登録しない", async ({
+	page: p,
+}) => {
+	const { create, tap } = ui(p);
+	await p.setViewportSize({ width: 320, height: 740 });
+	await create();
+	await tap("作品設定");
+	const rows = p.locator(".reading-example .story");
+	await expect(rows).toHaveCount(2);
+	for (const row of [rows.first(), rows.last()]) {
+		await expect(row.locator("ruby rt")).toBeVisible();
+		await expect(row.locator(".dots")).toBeVisible();
+	}
+	await expect(rows.first().locator(".portrait,.name")).toHaveCount(0);
+	const image = rows.last().locator("img");
+	await expect
+		.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+		.toBeGreaterThan(0);
+	expect(
+		await rows.evaluateAll(
+			([a, b]) =>
+				a.getBoundingClientRect().bottom <= b.getBoundingClientRect().top,
+		),
+	).toBe(true);
+	const name = rows.last().locator(".name");
+	await expect(name).toHaveText("ミリア");
+	const toggle = p.getByLabel("読者に名前を表示");
+	await toggle.click();
+	await expect(toggle).not.toBeChecked();
+	await expect(name).toHaveCount(0);
+	await expect(image).toBeVisible();
+	await expect(rows.last().locator(".text")).toHaveCSS("width", "200px");
+	await toggle.click();
+	await expect(toggle).toBeChecked();
+	await expect(name).toHaveText("ミリア");
+	await expect(p.getByRole("status")).toHaveText("保存済み");
+	const contents = await p.evaluate(async () => {
+		const db = await new Promise<IDBDatabase>((resolve, reject) => {
+			const req = indexedDB.open("tsuzuriniwa");
+			req.onsuccess = () => resolve(req.result);
+			req.onerror = () => reject(req.error);
+		});
+		try {
+			const tx = db.transaction(["works", "assets", "blocks"]);
+			const works = tx.objectStore("works").getAll();
+			const images = tx.objectStore("assets").count();
+			const blocks = tx.objectStore("blocks").count();
+			await new Promise<void>((resolve, reject) => {
+				tx.oncomplete = () => resolve();
+				tx.onabort = () => reject(tx.error);
+			});
+			const [w] = works.result;
+			return [
+				w.people.length,
+				w.faces.length,
+				w.images.length,
+				images.result,
+				blocks.result,
+			];
+		} finally {
+			db.close();
+		}
+	});
+	expect(contents).toEqual([0, 0, 0, 0, 0]);
 });

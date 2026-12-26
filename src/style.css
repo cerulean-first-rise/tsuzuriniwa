@@ -290,7 +290,8 @@ aside {
 	width: var(--reading-face);
 	flex: none;
 }
-.portrait canvas {
+.portrait canvas,
+.portrait img {
 	width: 100%;
 	height: auto;
 	max-height: var(--reading-face-height);
@@ -672,6 +673,7 @@ main[data-reading] {
  font-weight: 550;
 }
 .reading-example {
+ padding-top: 10px;
  padding-inline: var(--reading-inset);
  border-block: 1px solid var(--line);
 }

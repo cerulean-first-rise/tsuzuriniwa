@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Session } from "./store";
-import { Story } from "./pages";
+import { StoryBody, Text } from "./pages";
 import {
 	defaultReading,
 	minSize,
@@ -69,12 +69,6 @@ export function useReadingFont(work?: Work): FontState {
 		: "loading";
 }
 
-const sample = {
-	dialogue: null,
-	rawText:
-		"　風が吹くと、庭の｜木漏《こも》れ日がゆっくりと揺れた。\n「もう少し、ここで《《待とう》》か。」",
-};
-
 export function Settings({ s, loading }: { s: Session; loading: boolean }) {
 	const current = s.work.reading ?? defaultReading;
 	function save(next: Reading) {
@@ -127,7 +121,26 @@ export function Settings({ s, loading }: { s: Session; loading: boolean }) {
 			</div>
 			<small>本文プレビュー{loading && "（書体を読み込み中）"}</small>
 			<div className="reading-example">
-				<Story s={s} b={sample} />
+				<small>地の文</small>
+				<StoryBody>
+					<Text raw="　風が吹くと、庭の｜木漏《こも》れ日が《《ゆっくり》》と揺れた。" />
+				</StoryBody>
+				<small>会話</small>
+				<StoryBody
+					name={s.work.show ? "ミリア" : undefined}
+					portrait={
+						<span className="portrait">
+							<img
+								src="/sample-portrait.svg"
+								width="120"
+								height="120"
+								alt="サンプル顔グラ"
+							/>
+						</span>
+					}
+				>
+					<Text raw="「もう少し、ここで《《待とう》》か。｜夕暮《ゆうぐ》れの庭もきれいだよ」" />
+				</StoryBody>
 			</div>
 		</section>
 	);
