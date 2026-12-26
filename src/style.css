@@ -725,7 +725,7 @@ button.image-delete {
 .chapter-menu summary {font-size:14px}
 .chapter-menu[open] summary {margin-bottom:6px}
 
-.chapter-card button.chapter-grip {
+:is(.chapter-card, .order-row) button.chapter-grip {
  display: grid;
  place-items: center;
  margin: 0;
@@ -741,7 +741,7 @@ button.image-delete {
  width:48px;
  padding:0;
 }
-.chapter-card .chapter-grip:disabled {
+:is(.chapter-card, .order-row) .chapter-grip:disabled {
  color: #b0b8b9;
  cursor: default;
  touch-action: pan-y;
@@ -752,14 +752,14 @@ button.image-delete {
  height: 24px;
  background: radial-gradient(circle, currentColor 2px, transparent 2.3px) 0 0 / 8px 8px;
 }
-.chapter-card.dragging {
+:is(.chapter-card, .order-row).dragging {
  outline:3px solid var(--selection);
  background:var(--chosen);
 }
-.chapter-card[data-insert="before"] {
+:is(.chapter-card, .order-row)[data-insert="before"] {
  box-shadow:0 -5px var(--selection);
 }
-.chapter-card[data-insert="after"] {
+:is(.chapter-card, .order-row)[data-insert="after"] {
  box-shadow:0 5px var(--selection);
 }
 .chapter-drop {
@@ -866,7 +866,23 @@ aside.chapter-alert {
  gap:12px;
 }
 .person-heading h2 {margin:0}
-.person-list {display:grid;gap:4px;margin-top:8px}
+.order-row {
+ display:grid;
+ grid-template-columns:48px minmax(0,1fr);
+ align-items:center;
+ border-radius:10px;
+}
+.category-manager .order-row {border-top:1px solid var(--line);font-size:15px}
+.face-list .order-row > button[aria-pressed] {
+ display:flex;
+ align-items:center;
+ gap:10px;
+ margin:0;
+ padding:6px 18px 6px 8px;
+ text-align:left;
+}
+.face-list .portrait {width:48px}
+.face-list, .person-list {display:grid;gap:4px;margin-top:8px}
 .person-row {
  width:100%;
  margin:0;

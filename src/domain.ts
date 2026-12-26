@@ -23,6 +23,8 @@ export type ImageInfo = Entry & {
 };
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Face = Entry & {
+	// An older registration moved past the representative of this image cell.
+	secondary?: true;
 	person: string;
 	image: string;
 	rect: Rect;
@@ -199,6 +201,9 @@ export function validate(w: Work, blocks: Block[]) {
 		!key || categories.get(key) === type;
 	for (const p of w.people) ensure(category(p.category, "人物"));
 	const names = new Set<string>();
+	const represented = w.faces.some((f) => f.secondary)
+		? new Set<string>()
+		: undefined;
 	for (const f of w.faces) {
 		const a = images.get(f.image),
 			{ x, y, w: width, h } = f.rect;
@@ -213,6 +218,12 @@ export function validate(w: Work, blocks: Block[]) {
 				y + h <= a.height,
 			"画像の範囲外です",
 		);
+		if (represented) {
+			const slot = faceCell(a, f);
+			if (f.secondary)
+				ensure(represented.has(slot), "画像のマスに対応する表情がありません");
+			else represented.add(slot);
+		}
 		const key = `${f.person}:${f.name.trim()}`;
 		ensure(!names.has(key), "同じ人物に同名の表情があります");
 		names.add(key);
@@ -468,10 +479,68 @@ export function occupiedCells(images: ImageInfo[], faces: Face[]) {
 	}
 	return used;
 }
+// Refill only visible slots. Hidden rows (including other people) never shift.
+export function moveVisible<T extends Entry>(
+	all: T[],
+	visible: Entry[],
+	from: number,
+	to: number,
+) {
+	ensure(
+		Number.isInteger(from) &&
+			Number.isInteger(to) &&
+			visible[from] &&
+			visible[to],
+	);
+	const ids = new Set(visible.map((x) => x.id));
+	const selected = all.filter((x) => ids.has(x.id));
+	ensure(
+		selected.length === visible.length &&
+			selected.every((x, i) => x.id === visible[i].id),
+	);
+	const [moving] = selected.splice(from, 1);
+	selected.splice(to, 0, moving);
+	let i = 0;
+	return all.map((x) => (ids.has(x.id) ? selected[i++] : x));
+}
+function faceCell(a: ImageInfo, f: Face) {
+	const { column, row } = cellOf(a, f.rect);
+	return `${f.person}:${a.id}:${row * a.cols + column}`;
+}
+export function moveFaces(w: Work, visible: Entry[], from: number, to: number) {
+	const reordered = moveVisible(w.faces, visible, from, to);
+	const owner = w.faces.find((f) => f.id === visible[from].id)?.person;
+	const images = new Map(w.images.map((a) => [a.id, a]));
+	const keys = new Map<string, string>();
+	const representative = new Map<string, string>();
+	for (const f of w.faces) {
+		if (f.person !== owner) continue;
+		const a = images.get(f.image);
+		ensure(a);
+		const key = faceCell(a, f);
+		keys.set(f.id, key);
+		if (!f.secondary) representative.set(key, f.id);
+	}
+	ensure(visible.every((f) => keys.has(f.id)));
+	// Last registration wins on the grid even after a list drag. Mark only
+	// older faces that now follow it; a new registration still wins naturally.
+	const seen = new Set<string>();
+	return reordered.map((f): Face => {
+		const key = keys.get(f.id);
+		if (!key) return f;
+		const secondary = seen.has(key);
+		if (representative.get(key) === f.id) seen.add(key);
+		if (secondary === !!f.secondary) return f;
+		const next = { ...f };
+		if (secondary) next.secondary = true;
+		else delete next.secondary;
+		return next;
+	});
+}
 export function registeredSlots(w: Work, a: ImageInfo, person: string) {
 	const result = new Map<number, PresetSlot>();
 	for (const f of w.faces) {
-		if (f.image !== a.id || f.person !== person) continue;
+		if (f.image !== a.id || f.person !== person || f.secondary) continue;
 		const { column, row } = cellOf(a, f.rect);
 		result.set(row * a.cols + column, {
 			column,

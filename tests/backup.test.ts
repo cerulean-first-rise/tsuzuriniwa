@@ -11,7 +11,19 @@ import {
 import { backup, restore } from "../src/backup";
 import { copyWork } from "../src/copy-work";
 import { assets, works, rows, sizes, openWork } from "../src/store";
-import { create, id, blank, ensure, merge, split } from "../src/domain";
+import {
+	create,
+	id,
+	blank,
+	ensure,
+	merge,
+	split,
+	moveVisible,
+	moveFaces,
+	registeredSlots,
+	registerLayout,
+	type Work,
+} from "../src/domain";
 
 afterEach(async () => {
 	vi.restoreAllMocks();
@@ -206,7 +218,7 @@ it.each(["未対応版", "パス", "不正参照", "型", "重複ID", "画像欠
 				rows: 1,
 			});
 		await add("manifest.json", {
-			formatVersion: reason === "未対応版" ? 5 : 1,
+			formatVersion: reason === "未対応版" ? 6 : 1,
 			exportedAt: new Date().toISOString(),
 			works: [a, b].map((w) => ({
 				id: w.id,
@@ -870,4 +882,104 @@ it("AT-OUT01 公開設定とタイトル画像をv4・両コピーで独立さ�
 	expect((await sizes.get(w.id))?.imageBytes).toBe(3);
 	expect(await assets.get(replace.id)).toBeUndefined();
 	expect(s.work.images).toEqual(w.images);
+});
+
+it("AT-F20 絞り込み並べ替え、同一マスの代表と全コピー・素材コピー・ZIPの互換性", async () => {
+	const { w, b } = await fixture();
+	const p = w.people[0],
+		f = w.faces[0];
+	const other = { ...p, id: id(), name: "レオン", category: "" };
+	const third = { ...p, id: id(), name: "ミリア" };
+	w.people.push(other, third);
+	const [pc, fc] = w.categories;
+	w.categories.push(
+		{ ...pc, id: id(), name: "旅人" },
+		{ ...fc, id: id(), name: "哀" },
+	);
+	const newer = { ...f, id: id(), name: "微笑" };
+	w.faces.push(
+		{ ...f, id: id(), person: other.id },
+		{ ...f, id: id(), name: "涙", category: "", rect: { ...f.rect, x: 0 } },
+		newer,
+	);
+	await works.put(w);
+	const legacy = await backup(w.id);
+	const s = await openWork(w.id, () => {});
+	const before = structuredClone(s.work);
+	const slots = registeredSlots(w, w.images[0], p.id);
+	expect(slots.get(1)?.name).toBe("微笑");
+	const people = moveVisible(w.people, [p, third], 1, 0);
+	const categories = moveVisible(
+		w.categories,
+		w.categories.filter((x) => x.type === "表情"),
+		0,
+		1,
+	);
+	const faces = moveFaces(w, [f, newer], 0, 1);
+	expect(w).toEqual(before);
+	expect(people.map((x) => x.id)).toEqual([third.id, other.id, p.id]);
+	expect(faces.map((x) => x.id)).toEqual([
+		newer.id,
+		w.faces[1].id,
+		w.faces[2].id,
+		f.id,
+	]);
+	expect(categories.map((x) => x.name)).toEqual(["主役", "哀", "旅人", "喜"]);
+	await s.write({ ...w, people, faces, categories });
+	expect(s.all).toEqual([b]);
+	expect(s.work.presets).toEqual(w.presets);
+	expect(registeredSlots(s.work, w.images[0], p.id)).toEqual(slots);
+	expect(await sizes.get(w.id)).toEqual(await recalculate(w.id));
+	const single = await backup(w.id);
+	expect(new TextDecoder().decode(await single.arrayBuffer())).toContain(
+		'"formatVersion":5',
+	);
+	const all = await backup();
+	const names = (items: { name: string }[]) => items.map((x) => x.name);
+	function check(work: Work) {
+		expect(names(work.people)).toEqual(names(people));
+		expect(names(work.faces)).toEqual(names(faces));
+		expect(names(work.categories)).toEqual(names(categories));
+		expect(work.faces[0].person).toBe(work.people[2].id);
+		expect(work.faces[0].category).toBe(work.categories[3].id);
+		expect(work.faces[1].person).toBe(work.people[1].id);
+		expect(work.faces[3].rect).toEqual(f.rect);
+		expect(work.presets[0].slots[0].category).toBe(work.categories[3].id);
+		expect(
+			registeredSlots(work, work.images[0], work.people[2].id).get(1)?.name,
+		).toBe("微笑");
+	}
+	check((await openWork(w.id, () => {})).work);
+	const copies = [
+		await copyWork(w.id, "全", false),
+		await copyWork(w.id, "素材", true),
+		...(await restore(single)),
+		...(await restore(all)).filter((x) => x.faces.length),
+	];
+	expect(copies).toHaveLength(4);
+	for (const copy of copies) {
+		check(copy);
+		const blocks = await rows.where("workId").equals(copy.id).toArray();
+		if (copy.title === "素材") expect(blocks).toHaveLength(0);
+		else expect(blocks[0].dialogue?.face).toBe(copy.faces[3].id);
+	}
+	const [old] = await restore(legacy);
+	expect(names(old.faces)).toEqual(names(w.faces));
+	const appended = registerLayout(
+		s.work,
+		{
+			cols: 2,
+			rows: 1,
+			slots: [{ column: 1, row: 0, name: "驚き", category: "" }],
+		},
+		f.image,
+		p.id,
+	);
+	expect(appended.faces.at(-1)?.name).toBe("驚き");
+	expect(registeredSlots(appended, w.images[0], p.id).get(1)?.name).toBe(
+		"驚き",
+	);
+	expect(moveFaces(s.work, [newer, f], 1, 0)).toEqual(w.faces);
+	expect(() => moveVisible(people, [p, third], 0, 1)).toThrow();
+	expect(() => moveFaces(w, [f, w.faces[1]], 1, 0)).toThrow();
 });

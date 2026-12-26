@@ -90,6 +90,7 @@ const work = z.strictObject({
 		z.strictObject({
 			...entry,
 			person: key,
+			secondary: z.literal(true).optional(),
 			image: key,
 			category,
 			rect: z.strictObject({ x: index, y: index, w: index, h: index }),
@@ -120,12 +121,13 @@ const block = z.strictObject({
 });
 const data = z.strictObject({ work, blocks: z.array(block) });
 export type Payload = { work: Work; blocks: Block[] };
-export const version = 4;
+export const version = 5;
 export const manifestSchema = z.strictObject({
 	formatVersion: z.union([
 		z.literal(1),
 		z.literal(2),
 		z.literal(3),
+		z.literal(4),
 		z.literal(version),
 	]),
 	exportedAt: z.iso.datetime(),

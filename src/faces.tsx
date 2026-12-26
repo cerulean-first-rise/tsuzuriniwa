@@ -1,3 +1,4 @@
+import { DragGrip } from "./chapter-grip";
 import { PersonEditor, personDraft, type PersonDraft } from "./person-editor";
 import { ImageImport } from "./image-import";
 import { Presets } from "./presets";
@@ -14,6 +15,8 @@ import { decode } from "./image-loader";
 import { ImageList, ImageManagement, Cells } from "./image-library";
 import {
 	id,
+	moveVisible,
+	moveFaces,
 	assign,
 	ensure,
 	type Block,
@@ -118,17 +121,61 @@ function Options({ items }: { items: Entry[] }) {
 		</option>
 	));
 }
+type Management = {
+	s: Session;
+	value: string;
+	setValue: (name: string) => void;
+};
+function OrderedRows<T extends Entry>({
+	s,
+	label,
+	items,
+	locked,
+	children,
+}: {
+	s: Session;
+	label: "人物" | "表情" | "人物カテゴリ" | "表情カテゴリ";
+	items: T[];
+	locked: boolean;
+	children: (x: T) => ReactNode;
+}) {
+	const work = s.work;
+	function save(index: number, to: number) {
+		if (locked || work !== s.work) return;
+		void s.run(() => {
+			const patch =
+				label === "人物"
+					? { people: moveVisible(work.people, items, index, to) }
+					: label === "表情"
+						? { faces: moveFaces(work, items, index, to) }
+						: { categories: moveVisible(work.categories, items, index, to) };
+			return s.write({ ...work, ...patch });
+		});
+	}
+	return items.map((item, index) => (
+		<div className="order-row" key={item.id}>
+			<DragGrip
+				items={items}
+				label={label}
+				locked={locked || s.busy}
+				index={index}
+				move={(to) => save(index, to)}
+			/>
+			{children(item)}
+		</div>
+	));
+}
 function Filter<T extends Entry & { category: string }>({
-	list = false,
+	manage,
 	items,
 	cats,
 	label,
 	children,
 }: {
 	items: T[];
-	list?: boolean;
+	manage?: Management;
 	cats: Entry[];
-	label: string;
+	label: "人物" | "表情";
 	children: (x: T) => ReactNode;
 }) {
 	const [query, search] = useState(""),
@@ -139,6 +186,7 @@ function Filter<T extends Entry & { category: string }>({
 	);
 	return (
 		<>
+			{manage && <CategoryManager {...manage} group={label} locked={!!query} />}
 			<div className="row">
 				<input
 					placeholder={`${label}検索`}
@@ -156,9 +204,24 @@ function Filter<T extends Entry & { category: string }>({
 					<Options items={cats} />
 				</select>
 			</div>
-			<div className={list ? "person-list" : "strip"}>
+			<div
+				className={
+					!manage ? "strip" : label === "人物" ? "person-list" : "face-list"
+				}
+			>
 				{results.length ? (
-					results.map(children)
+					manage ? (
+						<OrderedRows
+							s={manage.s}
+							items={results}
+							label={label}
+							locked={!!query}
+						>
+							{children}
+						</OrderedRows>
+					) : (
+						results.map(children)
+					)
 				) : (
 					<small>{items.length ? "該当なし" : `${label}がありません`}</small>
 				)}
@@ -170,6 +233,7 @@ function categories(w: Work, type: string) {
 	return w.categories.filter((c) => c.type === type);
 }
 function CategoryManager({
+	locked,
 	s,
 	group,
 	value,
@@ -177,6 +241,7 @@ function CategoryManager({
 }: {
 	s: Session;
 	group: "人物" | "表情";
+	locked: boolean;
 	value: string;
 	setValue: (value: string) => void;
 }) {
@@ -184,7 +249,7 @@ function CategoryManager({
 	const name = value.trim();
 	return (
 		<details className="category-manager">
-			<summary>{group}カテゴリを作成</summary>
+			<summary>{group}カテゴリの管理</summary>
 			<div className="row">
 				<input
 					placeholder={`${group}カテゴリ名`}
@@ -216,6 +281,14 @@ function CategoryManager({
 					カテゴリ追加
 				</button>
 			</div>
+			<OrderedRows
+				s={s}
+				label={`${group}カテゴリ`}
+				items={categories(w, group)}
+				locked={locked}
+			>
+				{(item) => <span>{item.name}</span>}
+			</OrderedRows>
 		</details>
 	);
 }
@@ -328,6 +401,7 @@ function FaceEditor({
 
 type Edits = Record<string, FaceDraft | undefined>;
 function FaceList({
+	manage,
 	active,
 	s,
 	person,
@@ -338,6 +412,7 @@ function FaceList({
 	person: string;
 	active: boolean;
 	edits: Edits;
+	manage: Management;
 	update: (value?: FaceDraft) => void;
 }) {
 	const w = s.work;
@@ -349,6 +424,7 @@ function FaceList({
 		<>
 			<Filter
 				key={person}
+				manage={manage}
 				label="表情"
 				items={faces}
 				cats={categories(w, "表情")}
@@ -618,14 +694,9 @@ export function Library({
 						＋ 人物を追加
 					</button>
 				</div>
-				<CategoryManager
-					s={s}
-					group="人物"
-					value={personCategory}
-					setValue={setPersonCategory}
-				/>
+
 				<Filter
-					list
+					manage={{ s, value: personCategory, setValue: setPersonCategory }}
 					label="人物"
 					items={screen === "人物" ? w.people : []}
 					cats={cats}
@@ -656,13 +727,9 @@ export function Library({
 			<section hidden={screen !== "表情"} className="card">
 				<h2>表情</h2>
 				{screen === "表情" && selectPerson}
-				<CategoryManager
-					s={s}
-					group="表情"
-					value={faceCategory}
-					setValue={setFaceCategory}
-				/>
+
 				<FaceList
+					manage={{ s, value: faceCategory, setValue: setFaceCategory }}
 					active={screen === "表情"}
 					s={s}
 					person={person}

@@ -76,7 +76,9 @@ export async function backup(key = "") {
 				},
 				keys,
 			);
-			if (w.publication || w.cover) manifest.formatVersion = version;
+			if (w.faces.some((f) => f.secondary)) manifest.formatVersion = version;
+			else if ((w.publication || w.cover) && manifest.formatVersion < 4)
+				manifest.formatVersion = 4;
 			else if (w.reading && manifest.formatVersion < 3)
 				manifest.formatVersion = 3;
 			else if (w.checks && manifest.formatVersion === 1)
@@ -187,6 +189,7 @@ async function unpack(file: Blob) {
 			raw.formatVersion === 1 ||
 				raw.formatVersion === 2 ||
 				raw.formatVersion === 3 ||
+				raw.formatVersion === 4 ||
 				raw.formatVersion === version,
 			unsupported,
 		);
@@ -199,12 +202,13 @@ async function unpack(file: Blob) {
 			ensure(item.path === dataPath(item.id), invalid);
 			const payload = checked(await json(item.path, limits.json), keys);
 			const w = payload.work;
-			ensure(raw.formatVersion >= 2 || !w.checks, invalid);
-			ensure(raw.formatVersion >= 3 || !w.reading, invalid);
 			ensure(
-				raw.formatVersion === version || (!w.cover && !w.publication),
+				raw.formatVersion === version || !w.faces.some((f) => f.secondary),
 				invalid,
 			);
+			ensure(raw.formatVersion >= 2 || !w.checks, invalid);
+			ensure(raw.formatVersion >= 3 || !w.reading, invalid);
+			ensure(raw.formatVersion >= 4 || (!w.cover && !w.publication), invalid);
 			ensure(
 				w.id === item.id && item.assets.length === allImages(w).length,
 				invalid,

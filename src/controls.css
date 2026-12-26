@@ -117,11 +117,11 @@ article[data-kind] > button.link:enabled {
  border-width:0 2px 2px 0;
  transform:rotate(45deg);
 }
-.strip button[aria-pressed] {
+:is(.strip,.face-list) button[aria-pressed] {
 	position: relative;
 	padding-inline: 18px;
 }
-.strip button[aria-pressed="true"]::after {
+:is(.strip,.face-list) button[aria-pressed="true"]::after {
 	content: "";
 	position: absolute;
 	right: 5px;

@@ -85,7 +85,7 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 	await tap("章を作成");
 	await tap("人物・顔グラ管理");
 	await tap("人物");
-	await p.getByText("人物カテゴリを作成", { exact: true }).click();
+	await p.getByText("人物カテゴリの管理", { exact: true }).click();
 	await p.getByPlaceholder("人物カテゴリ名").fill("主人公");
 	await tap("カテゴリ追加");
 	await tap("＋ 人物を追加");
