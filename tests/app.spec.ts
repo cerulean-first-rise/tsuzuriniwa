@@ -3993,3 +3993,92 @@ test("AT-F19 320px カテゴリ・人物・表情のドラッグ、取消、絞�
 		);
 	await expect(p.locator(".sheet .chapter-grip")).toHaveCount(0);
 });
+
+test("AT-B33 編集欄下部から閉じたブロックの本文・顔グラと横ナビを維持", async ({
+	page: p,
+	browserName,
+}) => {
+	test.setTimeout(90000);
+	await p.setViewportSize({ width: 320, height: 650 });
+	const { create, people, paste, face, btn } = ui(p);
+	await create();
+	await people();
+	await p.locator(".chapter-card .link").click();
+	const lines = Array.from({ length: 195 }, (_, i) =>
+		i === 97
+			? "長い地の文。".repeat(70)
+			: i === 0 || i === 3 || i === 194
+				? "「おはよう」"
+				: "庭を歩いた。",
+	);
+	await paste(lines.join("\n"));
+	const cards = p.locator("article");
+	await expect(cards).toHaveCount(195);
+	const nav = p.locator(".nav-position");
+	const settle = () =>
+		p.evaluate(
+			() =>
+				new Promise<void>((resolve) =>
+					requestAnimationFrame(() =>
+						requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+					),
+				),
+		);
+	const close = btn("編集を閉じる");
+	for (const n of [4, 1, 98, 99, 195, 45]) {
+		const still = n === 45;
+		if (still) await p.setViewportSize({ width: 375, height: 1200 });
+		const card = cards.nth(n - 1);
+		const id = await card.evaluate((el) => el.id);
+		await card.locator(".link").click();
+		await expect(close).toBeVisible();
+		if (n === 4 || n === 195) await face("通常");
+		await settle();
+		if (!still) {
+			if (n === 4 || n === 98)
+				await p.locator("article.selected summary").tap();
+			await close.evaluate((el) => el.scrollIntoView({ block: "center" }));
+		} else await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
+		await settle();
+		const before = await p.evaluate(() => scrollY);
+		await close.tap();
+		await expect(card.locator(".reading .text")).toHaveText(lines[n - 1]);
+		await expect(card).not.toHaveClass(/selected/);
+		await settle();
+		await expect(card).toHaveAttribute("id", id);
+		const pos = await card.evaluate((el) => {
+			const tools = document.querySelector(".tools"),
+				dock = document.querySelector(".editor-dock"),
+				content = el.querySelector(".text");
+			if (!tools || !dock || !content) throw Error("表示領域がありません");
+			const top = tools.getBoundingClientRect().bottom;
+			const bottom = dock.getBoundingClientRect().top;
+			const box = el.getBoundingClientRect();
+			const text = content.getBoundingClientRect();
+			const portrait = el.querySelector(".portrait")?.getBoundingClientRect();
+			return {
+				top,
+				bottom,
+				card: box.top,
+				text: text.top,
+				end: text.bottom,
+				portrait: portrait?.top,
+				faceEnd: portrait?.bottom,
+				nav: document.querySelector(".nav-position")?.textContent,
+				y: scrollY,
+			};
+		});
+		console.log("AT-B33", browserName, n, JSON.stringify(pos));
+		expect(pos.card).toBeGreaterThanOrEqual(pos.top - 1);
+		expect(pos.text).toBeLessThan(pos.bottom - 30);
+		if (n !== 98) expect(pos.end).toBeLessThanOrEqual(pos.bottom + 1);
+		if (n === 4 || n === 195) {
+			expect(pos.portrait).toBeGreaterThanOrEqual(pos.top - 1);
+			expect(pos.faceEnd).toBeLessThanOrEqual(pos.bottom + 1);
+		}
+		if (still) expect(pos.y).toBe(before);
+		await expect(nav).toContainText(`${n} / 195`);
+	}
+	await p.evaluate(() => scrollBy(0, 900));
+	await expect(nav).not.toContainText("45 / 195");
+});

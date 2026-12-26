@@ -1,6 +1,13 @@
 import { Text, StoryBody } from "./story";
-import { BlockNav } from "./block-nav";
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { BlockNav, type BlockNavHandle } from "./block-nav";
+import {
+	memo,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	type ReactNode,
+} from "react";
 import {
 	initialChapterName,
 	type Block,
@@ -325,6 +332,28 @@ function ChapterSplit({
 		</dialog>
 	);
 }
+// Measure the collapsed preview, not the much taller editing controls.
+function revealPreview(card: HTMLElement) {
+	const tools = document.querySelector(".tools");
+	const dock = document.querySelector(".editor-dock");
+	const body = card.querySelector(".link");
+	if (!tools || !dock || !body) return;
+	const top = tools.getBoundingClientRect().bottom;
+	const bottom = Math.min(innerHeight, dock.getBoundingClientRect().top);
+	const start = card.getBoundingClientRect().top;
+	const end = body.getBoundingClientRect().bottom;
+	if (start >= top && end <= bottom) return;
+	// Keep the beginning and portrait visible even when the text spans screens.
+	const gap = 8;
+	if (start < top) {
+		window.scrollBy(0, start - top - gap);
+	} else {
+		const overflow = end - bottom + gap;
+		const available = Math.max(0, start - top - gap);
+		window.scrollBy(0, Math.min(overflow, available));
+	}
+}
+
 export function Editor({ lock, s, editing, edit, read }: Props) {
 	const [insert, show] = useState<number>(),
 		[picker, pick] = useState(false),
@@ -335,6 +364,21 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 	const raw = s.manuscript;
 	const blocks = s.blocks,
 		current = s.current;
+	const nav = useRef<BlockNavHandle>(null);
+	const closing = useRef<string | null>(null);
+
+	useLayoutEffect(() => {
+		if (editing || !closing.current || closing.current !== current?.id) return;
+		const id = closing.current;
+		const frame = requestAnimationFrame(() => {
+			closing.current = null;
+			const card = document.getElementById(id);
+			if (!card || card.classList.contains("selected")) return;
+			revealPreview(card);
+			nav.current?.mark(current.sortOrder + 1);
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [editing, current]);
 	const copied = s.work.faces.find((f) => f.id === s.copied);
 	function clearCopy() {
 		s.copied = undefined;
@@ -720,7 +764,12 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 									<button
 										type="button"
 										className="wide"
-										onClick={() => s.run(() => edit(false))}
+										onClick={() =>
+											s.run(() => {
+												closing.current = b.id;
+												edit(false);
+											})
+										}
 									>
 										編集を閉じる
 									</button>
@@ -759,7 +808,9 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 			)}
 			{!modal && (
 				<div className="editor-dock">
-					{blocks.length > 1 && <BlockNav key={s.chapter} blocks={blocks} />}
+					{blocks.length > 1 && (
+						<BlockNav ref={nav} key={s.chapter} blocks={blocks} />
+					)}
 					{copied && (
 						<div className="clipboard row">
 							<Portrait s={s} face={copied.id} />
