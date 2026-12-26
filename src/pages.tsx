@@ -847,7 +847,13 @@ export function Reader({ s, back }: { s: Session; back: () => void }) {
 			hint(el.scrollHeight > el.clientHeight + el.scrollTop + 2);
 		check();
 		el.addEventListener("scroll", check);
-		return () => el.removeEventListener("scroll", check);
+		// A late font switch can change the page height without a scroll event.
+		const observer = new ResizeObserver(check);
+		if (el.firstElementChild) observer.observe(el.firstElementChild);
+		return () => {
+			observer.disconnect();
+			el.removeEventListener("scroll", check);
+		};
 	}, [scroll, current]);
 	return (
 		<div className="reader">

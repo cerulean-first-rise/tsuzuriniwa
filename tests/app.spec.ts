@@ -2776,6 +2776,10 @@ test("AT-TYPE01 本文2書体と全13サイズの実表示、保存・再開と�
 		await expect(btn(font)).toHaveAttribute("aria-pressed", "true");
 		await expect(p.getByRole("alert")).toHaveCount(0);
 		const family = font === "明朝体" ? "綴り庭明朝" : "綴り庭ゴシック";
+		await expect(p.locator(".reading-example .text")).toHaveCSS(
+			"font-family",
+			new RegExp(family),
+		);
 		const loaded = await p.evaluate(
 			(family) =>
 				Array.from(document.fonts)
@@ -2809,6 +2813,10 @@ test("AT-TYPE01 本文2書体と全13サイズの実表示、保存・再開と�
 	await p.reload();
 	await tap("続きから編集");
 	await expect(p.getByLabel("本文", { exact: true })).toHaveValue(text);
+	await expect(p.locator("article.selected textarea.text")).toHaveCSS(
+		"font-family",
+		/綴り庭ゴシック/,
+	);
 	const measure = async (selector: string) => {
 		const results = [];
 		for (const width of widths) {
@@ -2854,7 +2862,118 @@ test("AT-TYPE03 フォント取得失敗を通知し、再読込で設定と原�
 	await tap("続きから編集");
 	await expect(p.getByLabel("本文", { exact: true })).toHaveValue("　風の庭 ");
 	await expect(p.getByRole("alert")).toHaveCount(0);
+	await expect(p.locator("article.selected textarea.text")).toHaveCSS(
+		"font-family",
+		/綴り庭ゴシック/,
+	);
 	expect((await readingLayout(p, "article.selected .reading")).font).toContain(
 		"綴り庭ゴシック",
 	);
+});
+
+test("AT-TYPE05 ゴシック読込が未完了でも保存・移動・再開と再編集が可能", async ({
+	page: p,
+}) => {
+	const { create, tap, btn, fill, paste } = ui(p);
+	await p.addInitScript(() => {
+		const fonts = document.fonts;
+		Object.defineProperty(document, "fonts", {
+			value: {
+				load: (font: string, text: string) =>
+					font.includes("ゴシック")
+						? new Promise(() => {})
+						: fonts.load(font, text),
+			},
+		});
+	});
+	await p.reload();
+	await create();
+	await p.locator(".chapter-card .link").click();
+	await paste("　風の庭 ");
+	await tap("‹ 章一覧");
+	await tap("作品設定");
+	await tap("ゴシック体");
+	const pending = p.getByText(/書体を読み込み中/);
+	await expect(pending).toBeVisible({ timeout: 2500 });
+	await expect(p.getByRole("status")).toHaveText("保存済み");
+	await expect(btn("‹ 章一覧")).toBeEnabled();
+	const size = p.getByLabel("文字サイズ");
+	await size.selectOption("22");
+	await expect(size).toHaveValue("22");
+	await tap("‹ 章一覧");
+	await expect(p.locator(".chapter-card")).toBeVisible({ timeout: 2500 });
+	await p.reload();
+	await tap("続きから編集");
+	const area = p.getByLabel("本文", { exact: true });
+	await expect(area).toBeEditable({ timeout: 2500 });
+	await expect(area).toHaveValue("　風の庭 ");
+	await expect(area).toHaveCSS("font-size", "22px");
+	await expect(area).toHaveCSS("font-family", "sans-serif");
+	await fill("本文", "　原文\n追記 ");
+	await expect(p.getByRole("status")).toHaveText("保存済み");
+	await expect(p.getByRole("alert")).toContainText("時間切れ", {
+		timeout: 8000,
+	});
+	await expect(area).toHaveCSS("font-family", "sans-serif");
+	await tap("‹ 章一覧");
+	await tap("作品設定");
+	await expect(btn("ゴシック体")).toHaveAttribute("aria-pressed", "true");
+	await expect(size).toHaveValue("22");
+	await tap("明朝体");
+	await expect(p.locator(".reading-example .text")).toHaveCSS(
+		"font-family",
+		/綴り庭明朝/,
+	);
+	await expect(p.getByRole("alert")).toHaveCount(0);
+	await p.reload();
+	await tap("続きから編集");
+	await expect(area).toHaveValue("　原文\n追記 ");
+});
+
+test("AT-TYPE06 遅れたフォント処理が新しい設定や別作品に影響しない", async ({
+	page: p,
+}) => {
+	const { create, tap, btn } = ui(p);
+	await create();
+	await tap("作品設定");
+	const example = p.locator(".reading-example .text");
+	await expect(example).toHaveCSS("font-family", /綴り庭明朝/);
+	const delayed = await p.evaluateHandle(() => {
+		const fonts = document.fonts;
+		const queue: Array<() => void> = [];
+		Object.defineProperty(document, "fonts", {
+			value: {
+				load: (font: string, text: string) =>
+					font.includes("ゴシック")
+						? new Promise((resolve) => queue.push(() => resolve([])))
+						: fonts.load(font, text),
+			},
+		});
+		return queue;
+	});
+	for (const switchWork of [false, true]) {
+		await tap("ゴシック体");
+		await expect(p.getByText(/書体を読み込み中/)).toBeVisible();
+		if (switchWork) {
+			await tap("‹ 章一覧");
+			await tap("‹ 作品棚");
+			await create("別作品");
+			await tap("作品設定");
+		} else await tap("明朝体");
+		await p.getByLabel("文字サイズ").selectOption("24");
+		await expect(example).toHaveCSS("font-family", /綴り庭明朝/);
+		await expect(example).toHaveCSS("font-size", "24px");
+		await delayed.evaluate((q) => {
+			const finish = q.shift();
+			if (!finish) throw Error("読込未開始");
+			finish();
+			return new Promise<void>((resolve) =>
+				requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+			);
+		});
+		await expect(p.getByRole("alert")).toHaveCount(0);
+		await expect(btn("明朝体")).toHaveAttribute("aria-pressed", "true");
+		await expect(example).toHaveCSS("font-family", /綴り庭明朝/);
+		await expect(example).toHaveCSS("font-size", "24px");
+	}
 });

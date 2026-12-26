@@ -1,26 +1,72 @@
+import { useEffect, useState } from "react";
 import type { Session } from "./store";
 import { Story } from "./pages";
-import { defaultReading, minSize, maxSize, type Reading } from "./domain";
+import {
+	defaultReading,
+	minSize,
+	maxSize,
+	type Reading,
+	type Work,
+} from "./domain";
 
 const families = { mincho: "綴り庭明朝", gothic: "綴り庭ゴシック" };
-export function readingStyle({ font, size }: Reading = defaultReading) {
+type FontState = "loading" | "ready" | "failed" | "timeout";
+const timeoutMs = 5000;
+
+export function readingStyle(
+	{ font, size }: Reading = defaultReading,
+	state: FontState,
+) {
+	const fallback = font === "mincho" ? "serif" : "sans-serif";
 	return {
-		"--reading-font": `"${families[font]}", ${font === "mincho" ? "serif" : "sans-serif"}`,
+		"--reading-font":
+			state === "ready" ? `"${families[font]}", ${fallback}` : fallback,
 		"--reading-size": `${size}px`,
 	};
 }
 
-// Load both local ranges before changing a work's layout, independently of its text.
-export async function loadReading({ font, size }: Reading = defaultReading) {
+// These are fixed weight WOFF2 files. Changing size does not require another request.
+async function loadReading(font: Reading["font"]): Promise<FontState> {
 	try {
 		const faces = await document.fonts.load(
-			`400 ${size}px "${families[font]}"`,
+			`400 1em "${families[font]}"`,
 			"庭A",
 		);
-		return faces.length >= 2;
+		return faces.length >= 2 ? "ready" : "failed";
 	} catch {
-		return false;
+		return "failed";
 	}
+}
+
+export function useReadingFont(work?: Work): FontState {
+	const id = work?.id;
+	const font = (work?.reading ?? defaultReading).font;
+	const [result, setResult] = useState<{
+		id: string;
+		font: Reading["font"];
+		state: FontState;
+	}>();
+	useEffect(() => {
+		setResult(undefined);
+		if (!id) return;
+		// FontFaceSet.load cannot be aborted. Only this attempt may update presentation.
+		let active = true;
+		const finish = (state: FontState) => {
+			if (!active) return;
+			active = false;
+			clearTimeout(timer);
+			setResult({ id, font, state });
+		};
+		const timer = setTimeout(() => finish("timeout"), timeoutMs);
+		void loadReading(font).then(finish);
+		return () => {
+			active = false;
+			clearTimeout(timer);
+		};
+	}, [id, font]);
+	return result && result.id === id && result.font === font
+		? result.state
+		: "loading";
 }
 
 const sample = {
@@ -29,21 +75,11 @@ const sample = {
 		"　風が吹くと、庭の｜木漏《こも》れ日がゆっくりと揺れた。\n「もう少し、ここで《《待とう》》か。」",
 };
 
-export function Settings({
-	s,
-	loaded,
-}: {
-	s: Session;
-	loaded: (ok: boolean) => void;
-}) {
+export function Settings({ s, loading }: { s: Session; loading: boolean }) {
 	const current = s.work.reading ?? defaultReading;
 	function save(next: Reading) {
 		if (current.font === next.font && current.size === next.size) return;
-		void s.run(async () => {
-			const ok = await loadReading(next);
-			await s.write({ ...s.work, reading: next });
-			loaded(ok);
-		});
+		void s.run(() => s.write({ ...s.work, reading: next }));
 	}
 	return (
 		<section className="reading-settings">
@@ -89,7 +125,7 @@ export function Settings({
 					読者に名前を表示
 				</label>
 			</div>
-			<small>本文プレビュー</small>
+			<small>本文プレビュー{loading && "（書体を読み込み中）"}</small>
 			<div className="reading-example">
 				<Story s={s} b={sample} />
 			</div>
