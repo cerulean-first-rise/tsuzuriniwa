@@ -1,6 +1,14 @@
 import { validateInspections, remapInspections } from "./checks";
 import { z } from "zod";
-import { ensure, id, validate, type Block, type Work } from "./domain";
+import {
+	minSize,
+	maxSize,
+	ensure,
+	id,
+	validate,
+	type Block,
+	type Work,
+} from "./domain";
 
 const key = z.string().regex(/^[a-f0-9]{32}$/);
 const text = z.string();
@@ -35,6 +43,12 @@ const inspection = z.strictObject({
 		.min(1),
 });
 const work = z.strictObject({
+	reading: z
+		.strictObject({
+			font: z.enum(["mincho", "gothic"]),
+			size: z.int().min(minSize).max(maxSize),
+		})
+		.optional(),
 	checks: z.array(inspection).optional(),
 	id: key,
 	title: text,
@@ -97,9 +111,9 @@ const block = z.strictObject({
 });
 const data = z.strictObject({ work, blocks: z.array(block) });
 export type Payload = { work: Work; blocks: Block[] };
-export const version = 2;
+export const version = 3;
 export const manifestSchema = z.strictObject({
-	formatVersion: z.union([z.literal(1), z.literal(version)]),
+	formatVersion: z.union([z.literal(1), z.literal(2), z.literal(version)]),
 	exportedAt: z.iso.datetime(),
 	works: z
 		.array(

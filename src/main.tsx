@@ -1,3 +1,5 @@
+import { Settings, loadReading, readingStyle } from "./reading";
+import type { CSSProperties } from "react";
 import { Review, CheckStatus, type Target } from "./review";
 import { checkers, lookup } from "./checks";
 import { ChapterGrip } from "./chapter-grip";
@@ -16,6 +18,7 @@ import { Library } from "./faces";
 function App() {
 	const [, render] = useReducer((n) => n + 1, 0);
 	const [s, set] = useState<Session>();
+	const [fontReady, loaded] = useState(true);
 	const [deletion, ask] = useState<{
 		work: Work;
 		count: number;
@@ -86,6 +89,7 @@ function App() {
 	}, [s]);
 	async function enter(key: string, resume = false) {
 		const session = await openWork(key, render);
+		loaded(await loadReading(session.work.reading));
 		if (resume) {
 			const chapter =
 				session.work.chapters.find((c) => c.id === session.chapter) ??
@@ -102,7 +106,17 @@ function App() {
 		if (!resume) window.scrollTo(0, 0);
 	}
 	return (
-		<main>
+		<main
+			data-reading={
+				(s && ["作品設定", "編集", "読者"].includes(page)) || undefined
+			}
+			style={readingStyle(s?.work.reading) as CSSProperties}
+		>
+			{s && !fontReady && page !== "章一覧" && page !== "素材" && (
+				<small role="alert">
+					本文フォントを読み込めません。代替表示のため折り返しが変わることがあります。保存後にページを再読み込みしてください。
+				</small>
+			)}
 			{error && (
 				<aside role="alert">
 					読み込み・保存失敗　{error}
@@ -362,21 +376,7 @@ function App() {
 								}}
 							/>
 						) : page === "作品設定" ? (
-							<section>
-								<h1>作品設定</h1>
-								<div className="card">
-									<label>
-										<input
-											type="checkbox"
-											checked={s.work.show}
-											onChange={() =>
-												s.run(() => s.write({ ...s.work, show: !s.work.show }))
-											}
-										/>
-										読者に名前を表示
-									</label>
-								</div>
-							</section>
+							<Settings s={s} loaded={loaded} />
 						) : page === "チェック" && target ? (
 							<Review
 								s={s}

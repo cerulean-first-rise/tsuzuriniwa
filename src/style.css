@@ -1,4 +1,31 @@
 @import "./controls.css";
+@font-face {
+ font-family: "綴り庭明朝";
+ font-display: block;
+ font-weight: 400;
+ src: url("/fonts/noto-serif-jp-japanese-400-normal.woff2") format("woff2");
+}
+@font-face {
+ font-family: "綴り庭明朝";
+ font-display: block;
+ font-weight: 400;
+ src: url("/fonts/noto-serif-jp-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+20-7E, U+A0-FF, U+152-153, U+2BB, U+300-301, U+304, U+2002, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+@font-face {
+ font-family: "綴り庭ゴシック";
+ font-display: block;
+ font-weight: 400;
+ src: url("/fonts/noto-sans-jp-japanese-400-normal.woff2") format("woff2");
+}
+@font-face {
+ font-family: "綴り庭ゴシック";
+ font-display: block;
+ font-weight: 400;
+ src: url("/fonts/noto-sans-jp-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+20-7E, U+A0-FF, U+152-153, U+2BB, U+300-301, U+304, U+2002, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+
 small {
 	display: block;
 	color: #576e70;
@@ -21,7 +48,7 @@ nav b {
 
 	--line: #e1e2d8;
 	--serif: "Yu Mincho", "Hiragino Mincho ProN", serif;
-	--reading-size: 19px;
+	--reading-width: 375px;
 	--reading-leading: 2;
 	--reading-tracking: normal;
 	--reading-inset: 4px;
@@ -631,9 +658,28 @@ main:has(textarea:focus, input:not([type="range"]):focus) .ends {
 	margin-top: 6px;
 }
 
+main[data-reading] {
+ --page-width: var(--reading-width);
+}
+.font-options {
+ display: grid;
+ grid-template-columns: 1fr 1fr;
+ gap: 6px;
+ margin-bottom: 12px;
+}
+.font-options legend {
+ font-size: 14px;
+ font-weight: 550;
+}
+.reading-example {
+ padding-inline: var(--reading-inset);
+ border-block: 1px solid var(--line);
+}
 /* All reading surfaces share the page's inline measure inside main. */
-html:has(.reading) {
-	scrollbar-gutter: stable;
+@media (pointer: fine) {
+ html:has(.reading) {
+  scrollbar-gutter: stable;
+ }
 }
 main:has(article[data-kind]) {
 	--card-edge: 6px;
@@ -674,7 +720,7 @@ article[data-kind] > button.link {
 }
 .reading .text {
 	display: block;
-	font: 400 var(--reading-size) / var(--reading-leading) var(--serif);
+	font: 400 var(--reading-size) / var(--reading-leading) var(--reading-font);
 	letter-spacing: var(--reading-tracking);
 	word-spacing: normal;
 	line-break: auto;

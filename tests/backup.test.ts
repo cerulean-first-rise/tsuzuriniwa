@@ -206,7 +206,7 @@ it.each(["未対応版", "パス", "不正参照", "型", "重複ID", "画像欠
 				rows: 1,
 			});
 		await add("manifest.json", {
-			formatVersion: reason === "未対応版" ? 3 : 1,
+			formatVersion: reason === "未対応版" ? 4 : 1,
 			exportedAt: new Date().toISOString(),
 			works: [a, b].map((w) => ({
 				id: w.id,
@@ -749,3 +749,74 @@ it("AT-FINAL04 現行エクスポータに依存しない固定の旧形式v1を
 	expect(s.work.show).toBe(false);
 	expect(status(lookup(w, s.chapter, checker.type))).toBe("未実行");
 });
+
+it("AT-TYPE02 作品別と一括ZIP v3、両コピー、旧版読み込み、設定と検査の独立性", async () => {
+	const { s, accept } = await checkedChapter();
+	await accept();
+	const original = structuredClone(s.all);
+	const previous = await backup(s.work.id);
+	const reading = { font: "gothic", size: 26 } as const;
+	await s.write({ ...s.work, reading });
+	expect(s.all).toEqual(original);
+	expect(await sizes.get(s.work.id)).toEqual(await recalculate(s.work.id));
+	const single = await backup(s.work.id);
+	expect(new TextDecoder().decode(await single.arrayBuffer())).toContain(
+		'"formatVersion":3',
+	);
+	const [old] = await restore(previous);
+	expect(old.reading).toBeUndefined();
+	expect(status(old.checks?.[0])).toBe("完了");
+	const all = await restore(await backup());
+	expect(all.filter((w) => w.reading)).toHaveLength(1);
+	const copy = await copyWork(s.work.id, "全て", false);
+	for (const w of [
+		copy,
+		...(await restore(single)),
+		...all.filter((w) => w.reading),
+	]) {
+		expect(w.reading).toEqual(reading);
+		expect(status(w.checks?.[0])).toBe("完了");
+		const next = await openWork(w.id, () => {});
+		expect(next.all.map((b) => [b.rawText, b.dialogue?.name])).toEqual(
+			original.map((b) => [b.rawText, b.dialogue?.name]),
+		);
+		await next.write({ ...w, reading: { font: "mincho", size: 14 } });
+	}
+	const sequel = await copyWork(s.work.id, "続巻", true);
+	expect(sequel.reading).toEqual(reading);
+	expect(sequel.checks).toBeUndefined();
+	expect((await works.get(s.work.id))?.reading).toEqual(reading);
+	expect((await openWork(s.work.id, () => {})).all).toEqual(original);
+});
+
+it.each([
+	[3, "mincho", 13],
+	[3, "gothic", 27],
+	[3, "gothic", 19.5],
+	[3, "unknown", 19],
+	[2, "mincho", 19],
+	[1, "gothic", 14],
+] as const)(
+	"AT-TYPE04 不正な本文設定 v%s/%s/%s を復元しない",
+	async (formatVersion, font, size) => {
+		const w = create("合成作品");
+		const writer = new ZipWriter(new BlobWriter(), {
+			level: 0,
+			useWebWorkers: false,
+		});
+		const add = (name: string, value: unknown) =>
+			writer.add(
+				name,
+				new Uint8ArrayReader(new TextEncoder().encode(JSON.stringify(value))),
+			);
+		const path = `works/${w.id}/data.json`;
+		await add("manifest.json", {
+			formatVersion,
+			exportedAt: new Date().toISOString(),
+			works: [{ id: w.id, path, assets: [] }],
+		});
+		await add(path, { work: { ...w, reading: { font, size } }, blocks: [] });
+		await expect(restore(await writer.close())).rejects.toThrow("破損");
+		expect(await snapshot()).toEqual([[], [], []]);
+	},
+);

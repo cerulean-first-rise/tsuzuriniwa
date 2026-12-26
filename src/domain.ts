@@ -52,7 +52,12 @@ export type Preset = Entry & {
 	createdAt: number;
 	updatedAt: number;
 };
+export const minSize = 14,
+	maxSize = 26;
+export type Reading = { font: "mincho" | "gothic"; size: number };
+export const defaultReading: Reading = { font: "mincho", size: 19 };
 export type Work = {
+	reading?: Reading;
 	checks?: import("./checks").Inspection[];
 	presets: Preset[];
 	id: string;
@@ -123,6 +128,16 @@ export function region(a: ImageInfo, c: number, r: number) {
 }
 export function validate(w: Work, blocks: Block[]) {
 	ensure(w.title.trim() && w.chapters.length);
+	if (w.reading !== undefined) {
+		const { font, size } = w.reading;
+		ensure(
+			(font === "mincho" || font === "gothic") &&
+				Number.isInteger(size) &&
+				size >= minSize &&
+				size <= maxSize,
+			"本文表示設定が正しくありません",
+		);
+	}
 	const keys = new Set([w.id]);
 	for (const e of [
 		...w.chapters,

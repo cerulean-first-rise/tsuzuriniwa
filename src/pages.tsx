@@ -52,13 +52,13 @@ export function Text({ raw }: { raw: string }) {
 	);
 }
 // Saved blocks are immutable. Library and name-setting changes remount the editor.
-const Story = memo(function Story({
+export const Story = memo(function Story({
 	s,
 	b,
 	children,
 }: {
 	s: Session;
-	b: Block;
+	b: Pick<Block, "rawText" | "dialogue">;
 	children?: ReactNode;
 }) {
 	const d = b.dialogue;

@@ -1750,7 +1750,7 @@ test("AT-UI04 本文の行頭・実効幅・顔グラ・表示名を顔グラ選
 		if (i === 3) await face("通常");
 		await fill("本文", c.raw);
 		await expect(p.getByRole("status")).toHaveText("保存済み");
-		const widths = [320, 375, 430];
+		const widths = [320, 375, 390, 430, 768, 1280];
 		const measure = async (selector: string) => {
 			const results = [];
 			for (const width of widths) {
@@ -1760,7 +1760,13 @@ test("AT-UI04 本文の行頭・実効幅・顔グラ・表示名を顔グラ選
 				expect(result.right).toBe(20);
 				expect(result.size).toBe("19px");
 				expect(result.leading).toBe("38px");
-				expect(result.left).toBe(c.hasFace ? 100 : 20);
+				const offset = Math.max(0, (width - 375) / 2);
+				expect(result.left).toBe(offset + (c.hasFace ? 100 : 20));
+				expect(result.width).toBe(
+					Math.min(width, 375) - (c.hasFace ? 120 : 40),
+				);
+				expect(result.font).toContain("綴り庭明朝");
+				if (width > 375) expect(result.lines).toEqual(results[1].lines);
 				expect(result.portrait).toBe(c.hasFace ? 68 : undefined);
 				expect(result.gap).toBe(c.hasFace ? 12 : undefined);
 				expect(result.name).toBe(c.hasFace && c.show ? "美咲" : undefined);
@@ -2736,5 +2742,119 @@ test("AT-FINAL02 離脱時の保存と競合時のドラフト保護", async ({ 
 	await ui(other).tap("続きから編集");
 	await expect(other.getByLabel("本文", { exact: true })).toHaveValue(
 		"新しい版",
+	);
+});
+
+test("AT-TYPE01 本文2書体と全13サイズの実表示、保存・再開と行頭", async ({
+	page: p,
+	browserName,
+}) => {
+	test.setTimeout(150000);
+	const { create, tap, btn, fill, people, face } = ui(p);
+	const widths = [320, 375, 390, 768, 1280];
+	const sample = ".reading-example .reading";
+	const settings = p.getByLabel("文字サイズ");
+	const chapter = p.locator(".chapter-card .link");
+	const text =
+		"「星の庭には、風が吹く。（夜が来る。）\n\n　" +
+		"Garden123".repeat(6) +
+		"」";
+	await create();
+	await people();
+	await chapter.click();
+	await tap("空ブロック追加");
+	await tap("会話");
+	await face("通常");
+	await fill("本文", text);
+	await tap("‹ 章一覧");
+	await tap("作品設定");
+	await expect(btn("明朝体")).toHaveAttribute("aria-pressed", "true");
+	await expect(settings).toHaveValue("19");
+	await expect(settings.locator("option")).toHaveCount(13);
+	for (const font of ["明朝体", "ゴシック体"]) {
+		await tap(font);
+		await expect(btn(font)).toHaveAttribute("aria-pressed", "true");
+		await expect(p.getByRole("alert")).toHaveCount(0);
+		const family = font === "明朝体" ? "綴り庭明朝" : "綴り庭ゴシック";
+		const loaded = await p.evaluate(
+			(family) =>
+				Array.from(document.fonts)
+					.filter((f) => f.family.includes(family))
+					.map((f) => f.status),
+			family,
+		);
+		expect(loaded).toEqual(["loaded", "loaded"]);
+		for (let size = 14; size <= 26; size++) {
+			await settings.selectOption(String(size));
+			await expect(settings).toHaveValue(String(size));
+			await expect(p.getByRole("status")).toHaveText("保存済み");
+			const rows: string[][] = [];
+			for (const width of widths) {
+				await p.setViewportSize({ width, height: 740 });
+				const result = await readingLayout(p, sample);
+				expect(result.font).toContain(family);
+				expect(result.size).toBe(`${size}px`);
+				expect(result.leading).toBe(`${size * 2}px`);
+				expect(result.width).toBe(Math.min(width, 375) - 40);
+				if (width > 375) expect(result.lines).toEqual(rows[1]);
+				rows.push(result.lines);
+				expect(
+					await p.evaluate(() => document.documentElement.scrollWidth),
+				).toBeLessThanOrEqual(width);
+			}
+			if (size === 19)
+				console.log("TYPE", browserName, family, JSON.stringify(rows[1]));
+		}
+	}
+	await p.reload();
+	await tap("続きから編集");
+	await expect(p.getByLabel("本文", { exact: true })).toHaveValue(text);
+	const measure = async (selector: string) => {
+		const results = [];
+		for (const width of widths) {
+			await p.setViewportSize({ width, height: 740 });
+			const result = await readingLayout(p, selector);
+			expect(result.font).toContain("綴り庭ゴシック");
+			expect(result.size).toBe("26px");
+			expect(result.width).toBe(Math.min(width, 375) - 120);
+			if (width > 375) expect(result.lines).toEqual(results[1].lines);
+			results.push(result);
+		}
+		return results;
+	};
+	const edit = await measure("article.selected .reading");
+	console.log("TYPE wrap", browserName, JSON.stringify(edit[1].lines));
+	await tap("顔グラ変更");
+	expect(await measure(".sheet > .reading")).toEqual(edit);
+	await tap("キャンセル");
+	await tap("編集を閉じる");
+	expect(await measure("article .link .reading")).toEqual(edit);
+	await tap("読者画面");
+	expect(await measure(".paper > .reading")).toEqual(edit);
+	await tap("スクロール表示");
+	expect(await measure(".paper button .reading")).toEqual(edit);
+});
+
+test("AT-TYPE03 フォント取得失敗を通知し、再読込で設定と原文を復帰", async ({
+	page: p,
+}) => {
+	const { tap, create, paste } = ui(p);
+	await create();
+	await p.locator(".chapter-card .link").click();
+	await paste("　風の庭 ");
+	await tap("‹ 章一覧");
+	await tap("作品設定");
+	const pattern = "**/fonts/noto-sans-jp-*.woff2";
+	await p.route(pattern, (r) => r.abort());
+	await tap("ゴシック体");
+	await expect(p.getByRole("alert")).toContainText("代替表示");
+	await expect(p.getByRole("status")).toHaveText("保存済み");
+	await p.unroute(pattern);
+	await p.reload();
+	await tap("続きから編集");
+	await expect(p.getByLabel("本文", { exact: true })).toHaveValue("　風の庭 ");
+	await expect(p.getByRole("alert")).toHaveCount(0);
+	expect((await readingLayout(p, "article.selected .reading")).font).toContain(
+		"綴り庭ゴシック",
 	);
 });
