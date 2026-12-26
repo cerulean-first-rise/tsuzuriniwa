@@ -135,15 +135,16 @@ test("AT-M09 タッチ幅のグリップ、途中取消、両端、管理メニ�
 	const original = ["無題の章", "中章", "終章"];
 	await expect(titles).toHaveText(original);
 	await p.evaluate(() => window.scrollTo(0, 0));
-	const box = await grip.boundingBox(),
-		last = await chapters.last().boundingBox();
-	if (!box || !last) throw Error();
-	const x = box.x + 20,
-		y = box.y + 20,
-		end = last.y + last.height - 10;
 	const client =
 		browserName === "chromium" ? await p.context().newCDPSession(p) : null;
 	for (const cancel of [true, false]) {
+		// The first drag can auto-scroll near the bottom before touchCancel.
+		const box = await grip.boundingBox(),
+			last = await chapters.last().boundingBox();
+		if (!box || !last) throw Error();
+		const x = box.x + 20,
+			y = box.y + 20,
+			end = last.y + last.height - 10;
 		if (client) {
 			await client.send("Input.dispatchTouchEvent", {
 				type: "touchStart",
