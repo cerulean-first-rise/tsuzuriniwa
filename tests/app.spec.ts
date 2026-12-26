@@ -3326,11 +3326,15 @@ import {
 async function output(p: Page, format: string) {
 	const { tap } = ui(p);
 	await p.getByLabel("出力形式").selectOption(format);
-	await tap("作品を出力");
-	await expect(p.getByText(/出力完了/)).toBeVisible({ timeout: 15000 });
+	if (format === "html")
+		await p.getByRole("button", { name: /^HTMLを再?生成する$/ }).click();
+	else await tap("作品を出力");
+	await expect(
+		p.getByText(format === "html" ? /^生成済み$/ : /出力完了/),
+	).toBeVisible({ timeout: 15000 });
 	const [download] = await Promise.all([
 		p.waitForEvent("download"),
-		tap("ファイルを保存"),
+		tap(format === "html" ? "HTMLをダウンロード" : "ファイルを保存"),
 	]);
 	const chunks: Uint8Array[] = [];
 	for await (const chunk of await download.createReadStream())
@@ -3523,9 +3527,9 @@ test("AT-OUT03 閲覧方式の限定と初回表示、位置保存不可、出�
 	const { create, tap, paste, btn } = ui(p);
 	await create();
 	await tap("作品出力");
-	await tap("作品を出力");
+	await tap("HTMLを生成する");
 	await expect(p.getByRole("alert")).toContainText("本文がありません");
-	await expect(btn("ファイルを保存")).toHaveCount(0);
+	await expect(btn("HTMLをダウンロード")).toHaveCount(0);
 	await tap("‹ 章一覧");
 	await p.locator(".chapter-card .link").click();
 	await paste(
@@ -3588,6 +3592,7 @@ test("AT-OUT03 閲覧方式の限定と初回表示、位置保存不可、出�
 	expect(editions.size).toBe(3);
 	await q.close();
 	await tap("作品出力");
+	await p.getByLabel("出力形式").selectOption("zip");
 	await p.route("**/fonts/NOTICE.txt", (r) => r.abort());
 	await tap("作品を出力");
 	await expect(p.getByRole("alert")).toContainText("ライセンス");
@@ -4081,4 +4086,131 @@ test("AT-B33 編集欄下部から閉じたブロックの本文・顔グラと�
 	}
 	await p.evaluate(() => scrollBy(0, 900));
 	await expect(nav).not.toContainText("45 / 195");
+});
+
+test("AT-OUT04 保存済みHTMLを隔離して開き、位置を復元。編集・失敗・再生成・削除", async ({
+	page: p,
+}) => {
+	test.setTimeout(100000);
+	const { create, tap, people, face, paste, fill, btn } = ui(p);
+	await p.setViewportSize({ width: 320, height: 690 });
+	await create();
+	await people();
+	await p.locator(".chapter-card .link").click();
+	await paste("「｜星《ほし》の《《光》》」\n朝の庭\n最終行");
+	await p.locator("article .link").first().click();
+	await face("通常");
+	await fill("表示名", "レオン");
+	await tap("編集を閉じる");
+	await tap("‹ 章一覧");
+	await tap("作品出力");
+	let downloads = 0;
+	p.on("download", () => downloads++);
+	await tap("HTMLを生成する");
+	await expect(btn("HTMLをダウンロード")).toBeEnabled({ timeout: 15000 });
+	expect(downloads).toBe(0);
+	expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		320,
+	);
+	async function download() {
+		const [file] = await Promise.all([
+			p.waitForEvent("download"),
+			tap("HTMLをダウンロード"),
+		]);
+		const parts: Uint8Array[] = [];
+		for await (const chunk of await file.createReadStream()) parts.push(chunk);
+		return Buffer.concat(parts);
+	}
+	const original = await download();
+	async function open() {
+		const [q] = await Promise.all([
+			p.context().waitForEvent("page"),
+			btn("出力作品を開く ↗").tap(),
+		]);
+		const frame = q.frameLocator("iframe");
+		await expect(frame.locator("#title")).toBeVisible({ timeout: 15000 });
+		expect(await q.evaluate(() => window.opener === null)).toBe(true);
+		return { q, frame };
+	}
+	const { q, frame } = await open();
+	expect(
+		await frame.locator("#title").evaluate(() => {
+			const blocked = (fn: () => unknown) => {
+				try {
+					fn();
+					return false;
+				} catch {
+					return true;
+				}
+			};
+			return [
+				window.origin,
+				blocked(() => parent.document),
+				blocked(() => localStorage.length),
+				blocked(() => indexedDB.open("tsuzuriniwa")),
+			];
+		}),
+	).toEqual(["null", true, true, true]);
+	await frame.locator("#title [data-list]").click();
+	await frame.locator("#index [data-start]").first().click();
+	await expect(frame.locator("#one")).toContainText("レオン");
+	await expect(frame.locator("#one rt")).toHaveText("ほし");
+	await expect(frame.locator("#one img")).toBeVisible();
+	await expect(frame.locator("#one .dots")).toHaveText("光");
+	await expect(frame.locator("#one .text")).toHaveCSS("font-size", "19px");
+	await expect(frame.locator("#one .text")).toHaveCSS(
+		"font-family",
+		/綴り庭明朝/,
+	);
+
+	await frame.locator("#next").click();
+	await frame.locator("#switch").click();
+	await expect(frame.locator("#book")).toBeVisible();
+	await expect
+		.poll(() =>
+			q.evaluate(() =>
+				Object.entries(localStorage).some(
+					([k, v]) =>
+						k.startsWith("tsuzuri-preview:") &&
+						JSON.parse(v).i === 1 &&
+						JSON.parse(v).mode === "scroll",
+				),
+			),
+		)
+		.toBe(true);
+	await q.close();
+	await p.reload();
+	await p.locator(".book .link").click();
+	await tap("作品出力");
+	const again = await open();
+	await again.frame.locator("#resume").click();
+	await expect(again.frame.locator("#location")).toContainText("2 / 3");
+	await expect(again.frame.locator("#book")).toBeVisible();
+	await again.q.close();
+	await tap("‹ 章一覧");
+	await p.locator(".chapter-card .link").click();
+	await p.locator("article .link").nth(1).click();
+	await fill("本文", "改訂した文章");
+	await tap("編集を閉じる");
+	await tap("‹ 章一覧");
+	await tap("作品出力");
+	await expect(p.getByText(/未反映/)).toBeVisible();
+	await p.route("**/fonts/NOTICE.txt", (r) => r.abort());
+	await tap("HTMLを再生成する");
+	await expect(p.getByText(/ライセンス/)).toBeVisible();
+	expect((await download()).equals(original)).toBe(true);
+	await p.unroute("**/fonts/NOTICE.txt");
+	await tap("HTMLを再生成する");
+	await expect(p.getByText(/未反映/)).toHaveCount(0, { timeout: 15000 });
+	expect((await download()).toString().includes("改訂した文章")).toBe(true);
+	const next = await open();
+	await expect(next.frame.locator("#resume")).toBeHidden();
+	await next.q.close();
+	p.once("dialog", (d) => d.accept());
+	await tap("生成済みHTMLを削除");
+	await expect(btn("HTMLを生成する")).toBeEnabled();
+	await expect(btn("HTMLをダウンロード")).toHaveCount(0);
+	await tap("‹ 章一覧");
+	await p.locator(".chapter-card .link").click();
+	await expect(p.locator("article").nth(1)).toContainText("改訂した文章");
 });

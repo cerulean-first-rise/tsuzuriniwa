@@ -30,6 +30,19 @@ db.version(2)
 			}),
 	);
 db.version(3).stores({ capacity: "id" });
+db.version(4).stores({ outputs: "id,&token", outputFiles: "id" });
+export type Artifact = {
+	id: string;
+	token: string;
+	title: string;
+	updated: number;
+	created: number;
+	size: number;
+};
+export const outputFiles = db.table<{ id: string; bytes: ArrayBuffer }, string>(
+	"outputFiles",
+);
+export const outputs = db.table<Artifact, string>("outputs");
 export const sizes = db.table<Capacity, string>("capacity");
 export const works = db.table<Work, string>("works"),
 	rows = db.table<Block, string>("blocks");

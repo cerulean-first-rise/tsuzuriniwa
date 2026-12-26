@@ -218,18 +218,34 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 	for (const format of ["html", "zip"]) {
 		await p.getByLabel("出力形式").selectOption(format);
 		await measure(`publish-${format}`, async () => {
-			await tap("作品を出力");
-			await expect(p.getByText(/出力完了/)).toBeVisible({ timeout: 180000 });
+			if (format === "html")
+				await p.getByRole("button", { name: /^HTMLを再?生成する$/ }).click();
+			else await tap("作品を出力");
+			await expect(
+				p.getByText(format === "html" ? /^生成済み$/ : /出力完了/),
+			).toBeVisible({ timeout: 180000 });
 		});
 		const [file] = await Promise.all([
 			p.waitForEvent("download"),
-			tap("ファイルを保存"),
+			tap(format === "html" ? "HTMLをダウンロード" : "ファイルを保存"),
 		]);
 		let bytes = 0;
 		for await (const chunk of await file.createReadStream())
 			bytes += chunk.length;
 		console.log("EXPORT", browserName, format, bytes);
 		expect(bytes).toBeGreaterThan(1000000);
+		if (format === "html") {
+			await measure("open-html", async () => {
+				const [tab] = await Promise.all([
+					p.context().waitForEvent("page"),
+					tap("出力作品を開く ↗"),
+				]);
+				const frame = tab.frameLocator("iframe");
+				await frame.locator("#title [data-start]").click({ timeout: 60000 });
+				await expect(frame.locator("#one .text")).toBeVisible();
+				await tab.close();
+			});
+		}
 	}
 	await tap("‹ 章一覧");
 	await measure("blocks", async () => {

@@ -588,7 +588,7 @@ WORK-02〜04。DB v3で検査データを含む全コピーと素材のみのコ
 ### 13.3 作品削除
 
 - 対象を明示した確認ダイアログを表示し、取消後は一切変更しない。
-- 確認した作品ID・版・タイトルとブロック数・元画像数を再検証。works・blocks・assets・capacity の単一トランザクションで対象workIdの本文と原本、対象IDの容量行と作品行を削除する。作品行内の章・設定・編集位置・素材情報も同時に消える。失敗時は全変更を取り消す。
+- 確認した作品ID・版・タイトルとブロック数・元画像数を再検証。works・blocks・assets・capacity・outputs・outputFiles の単一トランザクションで対象workIdの本文と原本、対象IDの容量行、成果物と作品行を削除する。作品行内の章・設定・編集位置・素材情報も同時に消える。失敗時は全変更を取り消す。
 - ほかの作品には影響しない。初期案では画像を作品間で共有しないため、他作品側の画像削除も起こらない。
 - Undoなし。関連データは孤児状態にしない。
 
@@ -596,11 +596,18 @@ WORK-02〜04。DB v3で検査データを含む全コピーと素材のみのコ
 
 ### 作品設定と閲覧用データの分離
 
-- DB v3を維持する。Work.publication は任意の {title, author, mode, initial}。先頭2つは文字列、mode は page / scroll / both、initial は page / scroll。省略時は管理名・空文字・both・page。既存作品は一括更新しない。
+- DB v3以降の Work.publication は任意の {title, author, mode, initial}。先頭2つは文字列、mode は page / scroll / both、initial は page / scroll。省略時は管理名・空文字・both・page。既存作品は一括更新しない。
 - Work.cover は任意の1列1行の ImageInfo。Work.images に入れず、顔グラから参照できない。元バイナリは assets に作品所属で格納する。保存時は旧画像の削除、新画像の追加、作品版と容量の更新を同じトランザクションで行う。作品削除で一緒に消す。バックアップの画像順は顔グラ元画像の後にタイトル画像を置く。両コピー・両範囲の復元とも画像IDと所属を再発行し容量を再計算する。
 - 閲覧用の正本は公開情報と章順の静的HTML。StoryBody・Text・parse から生成し、テキストはエスケープする。画像は連番で参照する。設定JSONは edition、font、initial、both、images だけで、タグ開始文字をエスケープする。制作ID、編集位置、検査・履歴、カテゴリ、未使用素材はシリアライズしない。
 - 読書位置は localStorage の tsuzuri-reader-v1:〈版識別子〉に {chapter, i, mode} を保存。章番号と作品内通番は0始まりで、復帰時に所属・範囲・許可方式を検証する。版識別子は元作品・表紙・使用表情の識別子、公開設定、本文設定、名前表示、公開HTML本文からSHA-256で生成し、出力形式や編集位置を含めない。変更した画像は新規IDになる。異なるオリジン、file URLや別プロファイルでは保存領域を共有できる保証はない。ブロック内のスクロール量は保存しない。
 - 単一HTMLはWOFF2とPNGをdata URLに変換。Web公開用ZIPは index.html（本文・設定を含む）、reader.css、reader.js、fonts/（選択書体2ファイル、著作権表示、許諾文）、画像があれば images/（cover.png、face-連番.png）。制作用の復元入力には使えない。
+
+### OUT-04 端末内の生成物
+
+- Dexie v4 は v3 に2ストアだけを追加する。いずれも主キー id は作品ID。outputs は token（生成ごとのランダムUUID、ユニーク索引）、title（生成時の公開名）、updated（作品更新日時）、created（生成日時）、size（バイト数）を保持。outputFiles は bytes（ArrayBuffer）を保持。WebKitでBlobを直接格納できない環境に対応する。出力画面の状態監視では本体を取得しない。
+- 生成後にバイト列を用意してから works・outputs・outputFiles の単一トランザクションで作品の revision と生成開始時の旧token（未生成なら未定義）を照合し、両行を一括置換。競合・容量不足・中断時はロールバック。未反映判定は作品の updated を使うため、公開表示に影響しない素材更新等も含む。作品版・容量・バックアップ形式は変更しない。生成物のみの削除もtoken照合後に両行を一括削除する。
+- 閲覧とダウンロードはtokenからメタデータと本体を一貫して取得し、長さを確認してBlob化する。別タブの preview.html にはフラグメントでtokenだけを渡す。noopener・noreferrerを指定。信頼する親ページが端末内の成果物を読み、sandbox="allow-scripts" のiframeにBlob URLを設定する。allow-same-originは与えない。読込後と離脱時にURLを解放。ダウンロード用URLは保存開始から60秒後に解放する。
+- 隔離フレームではストレージに直接アクセスできない。親は自分のフレームかつ送信元が不透明オリジン（null）のメッセージだけを受け、非負の安全な整数の chapter、i と page / scroll の mode だけを保存する。親が localStorage の tsuzuri-preview:〈token〉を指定し、復帰時は同じ3項目だけをフレームのフラグメントに渡す。閲覧側で版内の章・位置・許可方式を検証する。分離した読書位置は再生成・削除後に再利用しない。通常の配布ファイルの保存先とは独立する。
 
 ### 14.1 形式
 

@@ -4,6 +4,11 @@
 	const { edition, initial, both, images, font } = JSON.parse(
 		get("config").textContent,
 	);
+	const preview =
+		window.parent !== window &&
+		location.protocol === "blob:" &&
+		window.origin === "null" &&
+		location.hash.startsWith("#tsuzuri-preview=");
 	const key = `tsuzuri-reader-v1:${edition}`;
 	for (const img of document.querySelectorAll("[data-image]"))
 		img.src = images[img.dataset.image];
@@ -33,7 +38,11 @@
 		);
 	}
 	try {
-		const v = JSON.parse(localStorage.getItem(key));
+		const v = JSON.parse(
+			preview
+				? decodeURIComponent(location.hash.slice("#tsuzuri-preview=".length))
+				: localStorage.getItem(key),
+		);
 		if (valid(v)) saved = v;
 	} catch {}
 	function remember() {
@@ -43,7 +52,9 @@
 		if (saved?.i === current && saved.mode === mode) return;
 		saved = { i: current, mode, chapter };
 		try {
-			localStorage.setItem(key, JSON.stringify(saved));
+			if (preview)
+				window.parent.postMessage(saved, new URL(location.href).origin);
+			else localStorage.setItem(key, JSON.stringify(saved));
 		} catch {}
 	}
 	function home() {
