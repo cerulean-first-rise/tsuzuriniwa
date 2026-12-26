@@ -61,12 +61,16 @@ function ui(p: Page) {
 		await p.getByText("人物カテゴリを作成", { exact: true }).click();
 		await p.getByPlaceholder("人物カテゴリ名").fill("主人公");
 		await tap("カテゴリ追加");
-		await fill("内部管理名", "美咲");
-		await fill("別名（1行に1つ）", "？？？\n謎の少女");
+		await tap("＋ 人物を追加");
+		await fill("人物名（管理用）", "美咲");
+		await fill("別名（任意・1行に1つ）", "？？？\n謎の少女");
 		await p
-			.getByLabel("人物カテゴリ", { exact: true })
+			.getByLabel("人物カテゴリ（任意）", { exact: true })
 			.selectOption({ label: "主人公" });
 		await tap("人物を登録");
+		await expect(
+			p.getByRole("heading", { name: "人物・顔グラ管理" }),
+		).toBeVisible();
 		await image();
 		for (const [n, name] of ["通常", "笑顔"].entries()) {
 			await fill("選択列", String(n + 1));
@@ -430,10 +434,13 @@ test("AT-F/A/N/S 画像とカテゴリ、検索、解除、名前の独立", asy
 	const { tap, btn, fill, create, paste, image, face } = ui(p);
 	await create();
 	await tap("人物・顔グラ管理");
-	await fill("内部管理名", "  ");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "  ");
 	await tap("人物を登録");
-	await expect(p.getByRole("alert")).toContainText("内部管理名");
+	await expect(p.getByRole("alert")).toContainText("人物名（管理用）");
 	await tap("閉じる");
+	p.once("dialog", (d) => d.accept());
+	await tap("キャンセル");
 	await p.locator("input[type=file]").evaluate((el) => {
 		const x = new DataTransfer();
 		x.items.add(new File(["broken"], "IMG-D.png", { type: "image/png" }));
@@ -450,8 +457,9 @@ test("AT-F/A/N/S 画像とカテゴリ、検索、解除、名前の独立", asy
 	await p.getByText("表情カテゴリを作成", { exact: true }).click();
 	await p.getByPlaceholder("表情カテゴリ名").fill("感情");
 	await tap("カテゴリ追加");
-	await fill("内部管理名", "美咲");
-	await fill("別名（1行に1つ）", "謎の少女");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "美咲");
+	await fill("別名（任意・1行に1つ）", "謎の少女");
 	await tap("人物を登録");
 	await p
 		.getByLabel("表情カテゴリ", { exact: true })
@@ -468,7 +476,8 @@ test("AT-F/A/N/S 画像とカテゴリ、検索、解除、名前の独立", asy
 	await tap("表情を登録");
 	await expect(p.getByRole("alert")).toContainText("同名");
 	await tap("閉じる");
-	await fill("内部管理名", "拓也");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "拓也");
 	await tap("人物を登録");
 	await expect(p.getByPlaceholder("表情名")).toHaveValue("");
 	await p.getByPlaceholder("表情名").fill("通常");
@@ -714,7 +723,8 @@ test("AT-F02〜05/F12/F14/R12/S16 画像寸法・分割・遅延読込・通信"
 	await tap("人物・顔グラ管理");
 	await p.locator("input[type=file]").dispatchEvent("cancel");
 	await expect(p.getByText("画像がありません")).toBeVisible();
-	await fill("内部管理名", "美咲");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "美咲");
 	await tap("人物を登録");
 	async function expression(name: string) {
 		await p.getByPlaceholder("表情名").fill(name);
@@ -933,7 +943,8 @@ test("AT-A03/N04/N07/C03 別の人物へ貼付、空の表示名、表情だけ�
 	await create();
 	await people();
 	await tap("人物・顔グラ管理");
-	await fill("内部管理名", "拓也");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "拓也");
 	await tap("人物を登録");
 	await p.getByPlaceholder("表情名").fill("旅人");
 	await tap("表情を登録");
@@ -1082,7 +1093,8 @@ test("AT-FP01〜04 画像2枚で16表情、再利用、配置変更、衝突と�
 	await p.getByText("表情カテゴリを作成", { exact: true }).click();
 	await p.getByPlaceholder("表情カテゴリ名").fill("感情");
 	await tap("カテゴリ追加");
-	await fill("内部管理名", "葵");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "葵");
 	await tap("人物を登録");
 	const list = p.locator(".strip .portrait");
 	const sheet = p.getByLabel("元画像", { exact: true });
@@ -1139,7 +1151,8 @@ test("AT-FP01〜04 画像2枚で16表情、再利用、配置変更、衝突と�
 	await expect(
 		p.locator(".strip").getByText("朝通常", { exact: true }),
 	).toBeVisible();
-	await fill("内部管理名", "空");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "空");
 	await tap("人物を登録");
 	await sheet.selectOption({ index: 1 });
 	await tap("プリセットを読み込む");
@@ -1163,8 +1176,12 @@ test("AT-FP07 画像で入力・個別登録した配置を再入力せず保存
 	await p.getByText("表情カテゴリを作成", { exact: true }).click();
 	await p.getByPlaceholder("表情カテゴリ名").fill("日常");
 	await tap("カテゴリ追加");
-	await fill("内部管理名", "葵");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "葵");
 	await tap("人物を登録");
+	await expect(
+		p.getByRole("heading", { name: "人物・顔グラ管理" }),
+	).toBeVisible();
 	await image();
 	const category = p.getByLabel("表情カテゴリ", { exact: true }),
 		name = p.getByPlaceholder("表情名"),
@@ -1196,8 +1213,12 @@ test("AT-FP07 画像で入力・個別登録した配置を再入力せず保存
 	await tap("プリセットを保存");
 	await expect(btn("プリセットを読み込む")).toBeEnabled();
 	await expect(list).toHaveCount(1);
-	await fill("内部管理名", "青");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "青");
 	await tap("人物を登録");
+	await expect(
+		p.getByRole("heading", { name: "人物・顔グラ管理" }),
+	).toBeVisible();
 	await image();
 	await tap("プリセットを読み込む");
 	await expect(list).toHaveCount(0);
@@ -1232,8 +1253,12 @@ test("AT-FP08 真顔とニヤリの件数を画像と同期し、更新は明示
 	const { create, tap, fill, image, btn } = ui(p);
 	await create();
 	await tap("人物・顔グラ管理");
-	await fill("内部管理名", "甲");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "甲");
 	await tap("人物を登録");
+	await expect(
+		p.getByRole("heading", { name: "人物・顔グラ管理" }),
+	).toBeVisible();
 	await image();
 	const panel = p.locator(".presets"),
 		name = p.getByPlaceholder("表情名");
@@ -1420,21 +1445,28 @@ test("AT-UI01 操作・選択・開閉・無効・危険の視覚的な区別", 
 		await expect(add).toBeDisabled();
 		await summary.tap();
 	}
-	await fill("内部管理名", "楓");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "楓");
 	await tap("人物を登録");
 	await expect(btn("楓")).toHaveCSS("background-color", neutral);
+	await expect(btn("楓").locator(".book-arrow")).toBeVisible();
 	await tap("楓");
-	await expect(btn("楓")).toHaveCSS("background-color", chosen);
-	await expect(btn("楓")).toHaveCSS("box-shadow", /inset/);
-	expect(
-		await btn("楓").evaluate((e) => getComputedStyle(e, "::after").content),
-	).not.toBe("none");
+	await expect(btn("人物を更新")).toHaveCSS("background-color", action);
+	await expect(btn("キャンセル")).toHaveCSS("background-color", white);
+	await tap("キャンセル");
 	await expect(btn("‹ 章一覧")).toHaveCSS("background-color", white);
 	await tap("‹ 章一覧");
 	await chapter.tap();
 	await paste("「朝」");
 	await p.locator("article .link").tap();
 	await expect(btn("会話")).toHaveCSS("background-color", "rgb(215, 240, 222)");
+	await tap("＋ 顔グラ未設定");
+	await expect(btn("楓")).toHaveCSS("background-color", chosen);
+	await expect(btn("楓")).toHaveCSS("box-shadow", /inset/);
+	expect(
+		await btn("楓").evaluate((e) => getComputedStyle(e, "::after").content),
+	).not.toBe("none");
+	await tap("キャンセル");
 	await expect(btn("改行分割")).toHaveCSS("background-color", action);
 	await p.locator("summary").tap();
 	await expect(btn("削除")).toHaveCSS("border-top-color", red);
@@ -1829,8 +1861,12 @@ test("AT-IMG01〜03 複数画像、検索、下書き、登録マス、確認と
 	await p.setViewportSize({ width: 375, height: 812 });
 	await create();
 	await tap("人物・顔グラ管理");
-	await fill("内部管理名", "美咲");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "美咲");
 	await tap("人物を登録");
+	await expect(
+		p.getByRole("heading", { name: "人物・顔グラ管理" }),
+	).toBeVisible();
 	await p.getByLabel("画像ファイル").evaluate((el) => {
 		const data = new DataTransfer();
 		const c = document.createElement("canvas");
@@ -2611,8 +2647,12 @@ test("AT-FINAL01 320pxで制作から章再編・承認・ZIP v2復元・編集�
 	await paste("「星」\n「月」\n「空」");
 	await tap("‹ 章一覧");
 	await tap("人物・顔グラ管理");
-	await fill("内部管理名", "レオン");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "レオン");
 	await tap("人物を登録");
+	await expect(
+		p.getByRole("heading", { name: "人物・顔グラ管理" }),
+	).toBeVisible();
 	await selectImage();
 	await selectImage(288, 144);
 	await tap("画像を登録");
@@ -3345,4 +3385,111 @@ test("AT-OUT03 閲覧方式の限定と初回表示、位置保存不可、出�
 	await expect(p.getByRole("alert")).toContainText("変更されました");
 	await expect(btn("ファイルを保存")).toHaveCount(0);
 	await other.close();
+});
+
+test("AT-F18 320pxの人物一覧・追加・編集、破棄確認、保存失敗と顔グラ下書きの保持", async ({
+	page: p,
+}) => {
+	const { tap, btn, create, fill, image } = ui(p);
+	await p.setViewportSize({ width: 320, height: 700 });
+	await create();
+	await tap("人物・顔グラ管理");
+	const add = btn("＋ 人物を追加");
+	const title = p.getByRole("heading", { name: "人物", exact: true });
+	const input = p.getByLabel("人物名（管理用）", { exact: true });
+	const standard = p.getByLabel("標準表示名");
+	const target = p.getByLabel("人物を選択");
+	const rows = p.locator(".person-row");
+	await expect(p.getByText("人物がありません")).toBeVisible();
+	await expect(input).toHaveCount(0);
+	expect((await add.boundingBox())?.x).toBeGreaterThan(
+		(await title.boundingBox())?.x ?? 0,
+	);
+	await image();
+	const cell = p.getByPlaceholder("表情名");
+	await cell.fill("晴れ");
+	await fill("プリセット名", "朝");
+	await p.getByText("人物カテゴリを作成", { exact: true }).click();
+	await p.getByPlaceholder("人物カテゴリ名").fill("旅人");
+	await tap("カテゴリ追加");
+	await add.tap();
+	await expect(p.getByRole("heading", { name: "人物を追加" })).toBeVisible();
+	await expect(cell).toBeHidden();
+	await expect(p.locator(".person-form label")).toHaveText([
+		/人物名（管理用）/,
+		/標準表示名/,
+		/別名/,
+		/人物カテゴリ/,
+	]);
+	await input.fill("ミリア");
+	await expect(standard).toHaveValue("ミリア");
+	await standard.fill("");
+	await input.fill("ミリア・春");
+	await expect(standard).toHaveValue("");
+	await fill("別名（任意・1行に1つ）", "少女\n旅人");
+	await p.getByLabel("人物カテゴリ（任意）").selectOption({ label: "旅人" });
+	await fault(p, true);
+	await tap("人物を登録");
+	await expect(p.getByRole("alert")).toBeVisible();
+	await expect(input).toHaveValue("ミリア・春");
+	await expect(standard).toHaveValue("");
+	await expect(p.locator(".person-form textarea")).toHaveValue("少女\n旅人");
+	await fault(p, false);
+	await tap("再試行");
+	await expect(rows).toHaveCount(1);
+	await expect(rows.first()).toContainText("表示名：なし");
+	await expect(rows.first()).toContainText("旅人");
+	await expect(target.locator("option:checked")).toHaveText("ミリア・春");
+	const id = await target.inputValue();
+	await expect(cell).toHaveValue("晴れ");
+	await expect(p.getByLabel("プリセット名")).toHaveValue("朝");
+	await tap("表情を登録");
+	await tap("晴れを編集");
+	const face = p.getByLabel("登録済みの表情名");
+	await face.fill("未確定の表情");
+	await fill("選択列", "2");
+	await cell.fill("夕暮れ");
+	await add.tap();
+	await input.fill("レオン");
+	await tap("人物を登録");
+	await expect(target.locator("option:checked")).toHaveText("レオン");
+	await expect(btn("レオン")).not.toContainText("表示名");
+	await target.selectOption(id);
+	await expect(face).toHaveValue("未確定の表情");
+	await expect(cell).toHaveValue("夕暮れ");
+	await expect(p.getByLabel("プリセット名")).toHaveValue("朝");
+	await fill("人物検索", "ミリ");
+	await p.getByLabel("人物絞り込み").selectOption({ label: "未分類" });
+	await expect(rows).toHaveCount(0);
+	await p.getByLabel("人物絞り込み").selectOption({ label: "旅人" });
+	await expect(rows).toHaveCount(1);
+	await rows.first().locator("small").tap();
+	await expect(p.getByRole("heading", { name: "人物を編集" })).toBeVisible();
+	await expect(standard).toHaveValue("");
+	await input.fill("一時変更");
+	p.once("dialog", (d) => d.dismiss());
+	await tap("‹ 人物一覧");
+	await expect(input).toHaveValue("一時変更");
+	p.once("dialog", (d) => d.accept());
+	await tap("キャンセル");
+	await expect(rows.first()).toContainText("ミリア・春");
+	await rows.first().tap();
+	const longName = `ミリア・${"長い人物名".repeat(8)}`;
+	await input.fill(longName);
+	await standard.fill("少女");
+	await fault(p, true);
+	await tap("人物を更新");
+	await expect(p.getByRole("alert")).toBeVisible();
+	await expect(input).toHaveValue(longName);
+	await fault(p, false);
+	await tap("再試行");
+	await expect(rows.first()).toBeVisible();
+	await expect(rows.first()).toContainText("表示名：少女");
+	await expect(target).toHaveValue(id);
+	await expect(cell).toHaveValue("夕暮れ");
+	await expect(face).toHaveValue("未確定の表情");
+	await expect(p.getByLabel("人物検索")).toHaveValue("ミリ");
+	expect(
+		await p.evaluate(() => document.documentElement.scrollWidth),
+	).toBeLessThanOrEqual(320);
 });

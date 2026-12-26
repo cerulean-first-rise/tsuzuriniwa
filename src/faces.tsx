@@ -1,3 +1,4 @@
+import { PersonEditor, personDraft, type PersonDraft } from "./person-editor";
 import { ImageImport } from "./image-import";
 import { Presets } from "./presets";
 import { useMemo, useState, useRef, useEffect, type ReactNode } from "react";
@@ -122,16 +123,18 @@ function Options({ items }: { items: Entry[] }) {
 		</option>
 	));
 }
-function Filter({
+function Filter<T extends Entry & { category: string }>({
+	list = false,
 	items,
 	cats,
 	label,
 	children,
 }: {
-	items: (Entry & { category: string })[];
+	items: T[];
+	list?: boolean;
 	cats: Entry[];
 	label: string;
-	children: (x: Entry) => ReactNode;
+	children: (x: T) => ReactNode;
 }) {
 	const [query, search] = useState(""),
 		[category, filter] = useState("*");
@@ -158,7 +161,7 @@ function Filter({
 					<Options items={cats} />
 				</select>
 			</div>
-			<div className="strip">
+			<div className={list ? "person-list" : "strip"}>
 				{results.length ? (
 					results.map(children)
 				) : (
@@ -213,17 +216,21 @@ function CategoryManager({ s, group }: { s: Session; group: "人物" | "表情" 
 	);
 }
 
+type FaceDraft = Pick<Face, "id" | "name" | "category">;
 function FaceEditor({
+	draft,
+	update,
 	s,
 	face,
 	close,
 }: {
 	s: Session;
 	face: Face;
+	draft: FaceDraft;
+	update: (draft: FaceDraft) => void;
 	close: () => void;
 }) {
-	const [name, setName] = useState(face.name),
-		[category, setCategory] = useState(face.category);
+	const { name, category } = draft;
 	const panel = useRef<HTMLElement>(null);
 	useEffect(() => {
 		panel.current?.scrollIntoView({ block: "center" });
@@ -269,7 +276,7 @@ function FaceEditor({
 					value={name}
 					onChange={(e) => {
 						s.clearError();
-						setName(e.target.value);
+						update({ ...draft, name: e.target.value });
 					}}
 				/>
 			</label>
@@ -280,7 +287,7 @@ function FaceEditor({
 					value={category}
 					onChange={(e) => {
 						s.clearError();
-						setCategory(e.target.value);
+						update({ ...draft, category: e.target.value });
 					}}
 				>
 					<option value="">未分類</option>
@@ -317,21 +324,31 @@ function FaceEditor({
 
 function FaceList({ s, person }: { s: Session; person: string }) {
 	const w = s.work;
-	const [editing, setEditing] = useState("");
+	const [edits, setEdits] = useState<Record<string, FaceDraft | undefined>>({});
+	const editing = edits[person];
+	function setEditing(value?: FaceDraft) {
+		setEdits((old) => ({ ...old, [person]: value }));
+	}
 	const faces = w.faces.filter((x) => x.person === person);
-	const face = faces.find((x) => x.id === editing);
+	const face = faces.find((x) => x.id === editing?.id);
 	return (
 		<>
-			<Filter label="表情" items={faces} cats={categories(w, "表情")}>
+			<Filter
+				key={person}
+				label="表情"
+				items={faces}
+				cats={categories(w, "表情")}
+			>
 				{(f) => (
 					<button
 						type="button"
 						key={f.id}
 						aria-label={`${f.name}を編集`}
-						aria-pressed={editing === f.id}
+						aria-pressed={editing?.id === f.id}
 						onClick={() => {
 							s.clearError();
-							setEditing(f.id);
+							if (editing?.id !== f.id)
+								setEditing({ id: f.id, name: f.name, category: f.category });
 						}}
 					>
 						<Portrait s={s} face={f.id} />
@@ -339,12 +356,14 @@ function FaceList({ s, person }: { s: Session; person: string }) {
 					</button>
 				)}
 			</Filter>
-			{face && (
+			{face && editing && (
 				<FaceEditor
+					draft={editing}
+					update={setEditing}
 					key={face.id}
 					s={s}
 					face={face}
-					close={() => setEditing("")}
+					close={() => setEditing()}
 				/>
 			)}
 		</>
@@ -446,14 +465,27 @@ function ImageSelector({
 	);
 }
 
-export function Library({ s }: { s: Session }) {
+export function Library({
+	s,
+	form,
+	edit,
+	cancel,
+	close,
+}: {
+	s: Session;
+	form?: PersonDraft;
+	edit: (draft: PersonDraft) => void;
+	cancel: () => void;
+	close: () => void;
+}) {
 	const w = s.work;
-	const [key, select] = useState(""),
-		[name, type] = useState(""),
-		[standard, change] = useState<string>(),
-		[aliases, rename] = useState(""),
-		[cat, tag] = useState("");
-
+	const cats = categories(w, "人物");
+	const categoryNames = new Map(cats.map((c) => [c.id, c.name]));
+	function open(draft: PersonDraft) {
+		edit(draft);
+		window.scrollTo(0, 0);
+	}
+	const [presetNames, setPresetNames] = useState<Record<string, string>>({});
 	const [person, choose] = useState(w.people[0]?.id ?? ""),
 		[image, show] = useState(w.images[0]?.id ?? "");
 	const [drafts, setDrafts] = useState<
@@ -534,115 +566,75 @@ export function Library({ s }: { s: Session }) {
 			stage(rest, sourceId, loaded, base);
 		});
 	}
-	function entry(name: string) {
-		return { workId: w.id, id: id(), name: name.trim() };
-	}
-	function reset() {
-		select("");
-		type("");
-		change(undefined);
-		rename("");
-		tag("");
-	}
 	return (
 		<>
-			<h1>人物・顔グラ管理</h1>
-
-			<section className="card">
-				<h2>人物</h2>
+			{form && (
+				<PersonEditor
+					s={s}
+					categories={cats}
+					draft={form}
+					change={edit}
+					cancel={cancel}
+					saved={(p) => {
+						if (!form.original) {
+							if (!person) {
+								// Before the first person exists, every image's draft has an empty person key.
+								function attach<T>(old: Record<string, T>) {
+									return Object.fromEntries(
+										Object.entries(old).map(([key, value]) => [
+											key.endsWith(":") ? `${key}${p.id}` : key,
+											value,
+										]),
+									);
+								}
+								setDrafts(attach);
+								setPresetNames(attach);
+							}
+							choose(p.id);
+						}
+						close();
+					}}
+				/>
+			)}
+			{/* Keep the management controls mounted while editing a person. */}
+			<h1 hidden={!!form}>人物・顔グラ管理</h1>
+			<section hidden={!!form} className="card">
+				<div className="person-heading">
+					<h2>人物</h2>
+					<button
+						type="button"
+						className="primary"
+						onClick={() => open(personDraft())}
+					>
+						＋ 人物を追加
+					</button>
+				</div>
 				<CategoryManager s={s} group="人物" />
-
-				<Filter label="人物" items={w.people} cats={categories(w, "人物")}>
+				<Filter list label="人物" items={w.people} cats={cats}>
 					{(x) => (
 						<button
 							type="button"
 							key={x.id}
-							aria-pressed={key === x.id}
-							onClick={() => {
-								const p = w.people.find((v) => v.id === x.id);
-								if (!p) return;
-								choose(p.id);
-								select(p.id);
-								type(p.name);
-								change(p.standard);
-								rename(p.aliases.join("\n"));
-								tag(p.category);
-							}}
+							className="choice person-row"
+							aria-label={x.name}
+							aria-describedby={`person-${x.id}`}
+							onClick={() => open(personDraft(x))}
 						>
-							{x.name}
+							<span>
+								<strong>{x.name}</strong>
+								<small id={`person-${x.id}`}>
+									{x.standard !== x.name && (
+										<>表示名：{x.standard || "なし"}　</>
+									)}
+									{categoryNames.get(x.category) ?? "未分類"}
+								</small>
+							</span>
+							<span className="book-arrow" aria-hidden="true" />
 						</button>
 					)}
 				</Filter>
-				<label>
-					人物カテゴリ
-					<select
-						aria-label="人物カテゴリ"
-						value={cat}
-						onChange={(e) => tag(e.target.value)}
-					>
-						<option value="">未分類</option>
-						<Options items={categories(w, "人物")} />
-					</select>
-				</label>
-				<label>
-					内部管理名
-					<input value={name} onChange={(e) => type(e.target.value)} />
-				</label>
-				<label>
-					標準表示名
-					<input
-						value={standard ?? name}
-						onChange={(e) => change(e.target.value)}
-					/>
-				</label>
-				<label>
-					別名（1行に1つ）
-					<textarea
-						rows={2}
-						value={aliases}
-						onChange={(e) => rename(e.target.value)}
-					/>
-				</label>
-
-				<button
-					className="primary"
-					type="button"
-					onClick={() =>
-						s.run(async () => {
-							ensure(name.trim(), "内部管理名を入力してください");
-							const p = {
-								...entry(name),
-								id: key || id(),
-								standard: standard ?? name,
-								aliases: aliases.split("\n").filter(Boolean),
-								category: cat,
-							};
-							await s.write({
-								...w,
-								people: key
-									? w.people.map((x) => (x.id === key ? p : x))
-									: [...w.people, p],
-							});
-							if (!person && a && cells.size) {
-								setDrafts((old) => ({
-									...old,
-									[`${image}:${p.id}`]: { cells, loaded, sourceId, registered },
-								}));
-							}
-							choose(p.id);
-							reset();
-						})
-					}
-				>
-					{key ? "人物を更新" : "人物を登録"}
-				</button>
-				{key && (
-					<button type="button" onClick={reset}>
-						新規入力へ
-					</button>
-				)}
 			</section>
-			<section className="card">
+			<section hidden={!!form} className="card">
 				<h2>表情（顔グラ）</h2>
 				<CategoryManager s={s} group="表情" />
 
@@ -652,7 +644,7 @@ export function Library({ s }: { s: Session }) {
 						<Options items={w.people} />
 					</select>
 				</label>
-				<FaceList key={person} person={person} s={s} />
+				<FaceList person={person} s={s} />
 				<ImageImport
 					s={s}
 					onSaved={(first) => {
@@ -723,7 +715,9 @@ export function Library({ s }: { s: Session }) {
 								</b>
 							))}
 							<span
-								style={{ backgroundSize: `${100 / a.cols}% ${100 / a.rows}%` }}
+								style={{
+									backgroundSize: `${100 / a.cols}% ${100 / a.rows}%`,
+								}}
 							/>
 							<i
 								style={{
@@ -814,6 +808,10 @@ export function Library({ s }: { s: Session }) {
 				{a && (
 					<Presets
 						key={target}
+						draftName={presetNames[target]}
+						rememberName={(value) =>
+							setPresetNames((old) => ({ ...old, [target]: value }))
+						}
 						s={s}
 						source={w.presets.find((p) => p.id === sourceId)}
 						onSaved={(key) => stage(cells, key)}

@@ -444,6 +444,7 @@ main:has(textarea:focus, input:not([type="range"]):focus) .ends {
 	color: white;
 	pointer-events: none;
 }
+.person-form small {margin-bottom:14px}
 .category-manager {
 	margin: 8px 0 12px;
 }
@@ -861,3 +862,21 @@ aside.chapter-alert {
  width: 100%;
  margin: 0 auto;
 }
+
+.person-heading, .person-row {
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:12px;
+}
+.person-heading h2 {margin:0}
+.person-list {display:grid;gap:4px;margin-top:8px}
+.person-row {
+ width:100%;
+ margin:0;
+ text-align:left;
+ padding:6px 14px 6px 10px;
+}
+.person-row strong {font-size:16px}
+.person-row .book-arrow {flex:none}
+.person-form .row {margin-top:16px}

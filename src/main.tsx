@@ -1,3 +1,4 @@
+import { type PersonDraft, personChanged } from "./person-editor";
 import { OutputPanel } from "./output-panel";
 import { Settings, useReadingFont, readingStyle } from "./reading";
 import type { CSSProperties } from "react";
@@ -39,6 +40,20 @@ function App() {
 		target && s?.work.chapters.some((c) => c.id === target.chapter);
 	const [page, go] = useState("章一覧");
 	const [locked, lock] = useState(false);
+	const [personForm, editPerson] = useState<PersonDraft>();
+	const personDirty = personForm && personChanged(personForm);
+	function closePerson() {
+		editPerson(undefined);
+		s?.clearError();
+		window.scrollTo(0, 0);
+	}
+	function cancelPerson() {
+		if (
+			!personDirty ||
+			window.confirm("人物の未保存の変更を破棄して一覧に戻りますか？")
+		)
+			closePerson();
+	}
 	const [editing, edit] = useState(false);
 	async function request(action: () => Promise<void>) {
 		wait(true);
@@ -302,24 +317,29 @@ function App() {
 							<button
 								disabled={s.busy || loading || locked}
 								type="button"
-								onClick={() =>
-									s.run(() => {
-										if (page === "章一覧") return home();
-										if (page === "編集" && returning) go("チェック");
-										else {
-											inspect(undefined);
-											go("章一覧");
-										}
-										window.scrollTo(0, 0);
-									})
+								onClick={
+									personForm
+										? cancelPerson
+										: () =>
+												s.run(() => {
+													if (page === "章一覧") return home();
+													if (page === "編集" && returning) go("チェック");
+													else {
+														inspect(undefined);
+														go("章一覧");
+													}
+													window.scrollTo(0, 0);
+												})
 								}
 							>
 								‹{" "}
-								{page === "章一覧"
-									? "作品棚"
-									: page === "編集" && returning
-										? target.checker.label
-										: "章一覧"}
+								{personForm
+									? "人物一覧"
+									: page === "章一覧"
+										? "作品棚"
+										: page === "編集" && returning
+											? target.checker.label
+											: "章一覧"}
 							</button>
 							<b>
 								{page === "編集"
@@ -330,7 +350,8 @@ function App() {
 								className={s.status === "保存失敗" ? "danger" : undefined}
 								role="status"
 							>
-								{page === "作品設定" && locked && s.status === "保存済み"
+								{((page === "作品設定" && locked) || personDirty) &&
+								s.status === "保存済み"
 									? "未保存"
 									: s.status}
 							</small>
@@ -409,7 +430,13 @@ function App() {
 								}
 							/>
 						) : page === "素材" ? (
-							<Library s={s} />
+							<Library
+								s={s}
+								form={personForm}
+								edit={editPerson}
+								cancel={cancelPerson}
+								close={closePerson}
+							/>
 						) : page === "編集" ? (
 							<Editor
 								lock={lock}

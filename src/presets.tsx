@@ -3,6 +3,8 @@ import { id, checkPreset, type Layout, type Preset } from "./domain";
 import type { Session } from "./store";
 
 export function Presets({
+	draftName,
+	rememberName: setName,
 	s,
 	layout,
 	source,
@@ -10,6 +12,8 @@ export function Presets({
 	onSaved,
 }: {
 	s: Session;
+	draftName?: string;
+	rememberName: (name: string) => void;
 	layout: Layout;
 	source?: Preset;
 	load: (p: Preset) => boolean;
@@ -17,7 +21,7 @@ export function Presets({
 }) {
 	const w = s.work;
 	const [selected, select] = useState(source?.id ?? w.presets[0]?.id ?? "");
-	const [name, setName] = useState(source?.name ?? "");
+	const name = draftName ?? source?.name ?? "";
 	const [notice, notify] = useState("");
 	const preset = w.presets.find((x) => x.id === selected);
 	const mismatch =

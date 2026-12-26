@@ -87,17 +87,22 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 	await p.getByText("人物カテゴリを作成", { exact: true }).click();
 	await p.getByPlaceholder("人物カテゴリ名").fill("主人公");
 	await tap("カテゴリ追加");
-	await fill("内部管理名", "美咲");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "美咲");
 	await expect(p.getByLabel("標準表示名")).toHaveValue("美咲");
 	await fill("標準表示名", "謎の少女");
-	await fill("別名（1行に1つ）", "少女");
+	await fill("別名（任意・1行に1つ）", "少女");
 	await p
-		.getByLabel("人物カテゴリ", { exact: true })
+		.getByLabel("人物カテゴリ（任意）", { exact: true })
 		.selectOption({ label: "主人公" });
 	await tap("人物を登録");
-	await fill("内部管理名", "拓也");
-	await fill("別名（1行に1つ）", "旅人");
+	await tap("＋ 人物を追加");
+	await fill("人物名（管理用）", "拓也");
+	await fill("別名（任意・1行に1つ）", "旅人");
 	await tap("人物を登録");
+	await expect(
+		p.getByRole("heading", { name: "人物・顔グラ管理" }),
+	).toBeVisible();
 	await p.locator("input[type=file]").evaluate(async (el) => {
 		const c = document.createElement("canvas");
 		c.width = 80;
@@ -152,9 +157,11 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 	await tap("‹ 章一覧");
 	await tap("人物・顔グラ管理");
 	await tap("美咲");
-	await fill("内部管理名", "内部名変更");
+	await fill("人物名（管理用）", "内部名変更");
 	await fill("標準表示名", "変更");
-	await p.getByRole("textbox", { name: "別名（1行に1つ）" }).fill("新しい別名");
+	await p
+		.getByRole("textbox", { name: "別名（任意・1行に1つ）" })
+		.fill("新しい別名");
 	await tap("人物を更新");
 	await tap("‹ 章一覧");
 	for (const visible of [false, true]) {
