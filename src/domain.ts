@@ -1,0 +1,474 @@
+export const initialChapterName = "無題の章";
+export const id = () =>
+	Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) =>
+		v.toString(16).padStart(2, "0"),
+	).join("");
+export function ensure(
+	ok: unknown,
+	message = "参照が一致しません。再読み込み前に入力を控えてください。",
+): asserts ok {
+	if (!ok) throw Error(message);
+}
+export type Entry = { id: string; workId: string; name: string };
+export type Person = Entry & {
+	standard: string;
+	aliases: string[];
+	category: string;
+};
+export type ImageInfo = Entry & {
+	width: number;
+	height: number;
+	cols: number;
+	rows: number;
+};
+export type Rect = { x: number; y: number; w: number; h: number };
+export type Face = Entry & {
+	person: string;
+	image: string;
+	rect: Rect;
+	category: string;
+};
+export type Kind = "会話" | "地の文" | "未設定";
+export type Block = {
+	id: string;
+	workId: string;
+	chapter: string;
+	sortOrder: number;
+	rawText: string;
+	kind: Kind;
+	manual: boolean;
+	dialogue: null | { person: string; face: string; name: string };
+};
+export type PresetSlot = {
+	column: number;
+	row: number;
+	name: string;
+	category: string;
+};
+export type Preset = Entry & {
+	cols: number;
+	rows: number;
+	slots: PresetSlot[];
+	createdAt: number;
+	updatedAt: number;
+};
+export type Work = {
+	checks?: import("./checks").Inspection[];
+	presets: Preset[];
+	id: string;
+	title: string;
+	revision: number;
+	updated: number;
+	show: boolean;
+	chapters: (Entry & { sortOrder: number })[];
+	people: Person[];
+	images: ImageInfo[];
+	faces: Face[];
+	categories: (Entry & { type: "人物" | "表情" })[];
+	position?: { chapter: string; block?: string; index: number };
+};
+export function create(title: string): Work {
+	ensure(title.trim(), "作品タイトルを入力してください");
+	const workId = id();
+	return {
+		id: workId,
+		title,
+		revision: 0,
+		updated: Date.now(),
+		show: true,
+		chapters: [{ id: id(), workId, name: initialChapterName, sortOrder: 0 }],
+		people: [],
+		images: [],
+		faces: [],
+		presets: [],
+		categories: [],
+	};
+}
+export const blank = (
+	workId: string,
+	chapter: string,
+	rawText = "",
+): Block => ({
+	id: id(),
+	workId,
+	chapter,
+	rawText,
+	kind: "未設定",
+	manual: false,
+	dialogue: null,
+	sortOrder: 0,
+});
+export function region(a: ImageInfo, c: number, r: number) {
+	const { width: w, height: h, cols, rows } = a;
+	ensure(
+		[cols, rows, c, r, w, h].every(Number.isSafeInteger) &&
+			cols > 0 &&
+			rows > 0 &&
+			cols <= w &&
+			rows <= h &&
+			c >= 0 &&
+			r >= 0 &&
+			c < cols &&
+			r < rows,
+		"列・行は画像サイズ以内の正の整数を指定してください",
+	);
+	const x = Math.floor((c * w) / cols),
+		y = Math.floor((r * h) / rows);
+	return {
+		x,
+		y,
+		w: Math.floor(((c + 1) * w) / cols) - x,
+		h: Math.floor(((r + 1) * h) / rows) - y,
+	};
+}
+export function validate(w: Work, blocks: Block[]) {
+	ensure(w.title.trim() && w.chapters.length);
+	const keys = new Set([w.id]);
+	for (const e of [
+		...w.chapters,
+		...w.people,
+		...w.images,
+		...w.categories,
+		...w.faces,
+		...w.presets,
+	]) {
+		ensure(
+			e.workId === w.id && !keys.has(e.id) && e.name.trim(),
+			"名前と作品の所属を確認してください",
+		);
+		keys.add(e.id);
+	}
+	w.chapters.forEach((c, i) => {
+		ensure(c.sortOrder === i);
+	});
+	for (const preset of w.presets) checkPreset(w, preset);
+	for (const a of w.images) region(a, 0, 0);
+	// Validate every reference once per save without scanning the entire library per block.
+	const categories = new Map(w.categories.map((c) => [c.id, c.type]));
+	const images = new Map(w.images.map((a) => [a.id, a]));
+	const people = new Set(w.people.map((p) => p.id));
+	const owners = new Map<string, string>();
+	const category = (key: string, type: string) =>
+		!key || categories.get(key) === type;
+	for (const p of w.people) ensure(category(p.category, "人物"));
+	const names = new Set<string>();
+	for (const f of w.faces) {
+		const a = images.get(f.image),
+			{ x, y, w: width, h } = f.rect;
+		ensure(a && category(f.category, "表情") && people.has(f.person));
+		ensure(
+			[x, y, width, h].every(Number.isSafeInteger) &&
+				x >= 0 &&
+				y >= 0 &&
+				width > 0 &&
+				h > 0 &&
+				x + width <= a.width &&
+				y + h <= a.height,
+			"画像の範囲外です",
+		);
+		const key = `${f.person}:${f.name.trim()}`;
+		ensure(!names.has(key), "同じ人物に同名の表情があります");
+		names.add(key);
+		owners.set(f.id, f.person);
+	}
+	const counts = new Map(w.chapters.map((c) => [c.id, 0]));
+	for (const b of blocks) {
+		ensure(
+			b.workId === w.id &&
+				!keys.has(b.id) &&
+				counts.get(b.chapter) === b.sortOrder,
+		);
+		keys.add(b.id);
+		counts.set(b.chapter, b.sortOrder + 1);
+		const d = b.dialogue;
+		if (d)
+			ensure(
+				b.kind === "会話" &&
+					owners.has(d.face) &&
+					owners.get(d.face) === d.person,
+			);
+	}
+}
+export function assign(w: Work, all: Block[], b: Block, f: Face): Block {
+	const p = w.people.find((x) => x.id === f.person),
+		i = all.findIndex((x) => x.id === b.id);
+	ensure(
+		i >= 0 &&
+			b.workId === w.id &&
+			b.kind === "会話" &&
+			p &&
+			w.faces.some(
+				(x) => x.id === f.id && x.person === p.id && x.workId === w.id,
+			),
+	);
+	const last = all
+		.slice(0, i)
+		.findLast((x) => x.workId === w.id && x.dialogue?.person === p.id);
+	return {
+		...b,
+		dialogue: {
+			person: p.id,
+			face: f.id,
+			name:
+				b.dialogue?.person === p.id
+					? b.dialogue.name
+					: (last?.dialogue?.name ?? p.standard),
+		},
+	};
+}
+export type Token = {
+	start: number;
+	end: number;
+	text: string;
+	reading?: string;
+	dots?: boolean;
+};
+export function parse(raw: string) {
+	const tokens: Token[] = [];
+	let pos = 0;
+	const plain = (end: number) => {
+		if (end > pos) tokens.push({ start: pos, end, text: raw.slice(pos, end) });
+	};
+	for (const m of raw.matchAll(
+		/《《([^《》]+)》》|(?:｜([^｜《》]+)|(?<![\p{Script=Han}々])([\p{Script=Han}々]+))《([^《》]+)》/gu,
+	)) {
+		const start = m.index ?? 0;
+		// Keep nested or half-closed markup literal instead of interpreting its inner fragment.
+		if (raw[start - 1] === "《" || raw[start + m[0].length] === "》") continue;
+		plain(start);
+		pos = start + m[0].length;
+		tokens.push({
+			start,
+			end: pos,
+			text: m[1] ?? m[2] ?? m[3],
+			dots: !!m[1],
+			reading: m[4],
+		});
+	}
+	plain(raw.length);
+	return tokens;
+}
+export const segmenter = new Intl.Segmenter("ja", { granularity: "grapheme" });
+export function decorate(
+	raw: string,
+	t: Token,
+	mode: "ルビ" | "傍点" | "削除",
+	reading: string,
+) {
+	const before = raw.slice(t.start, t.end);
+	ensure(
+		before === t.text ||
+			parse(raw).some(
+				(x) =>
+					x.start === t.start &&
+					x.end === t.end &&
+					x.text === t.text &&
+					(x.reading || x.dots),
+			),
+		"既存の装飾と重なっています",
+	);
+	if (!t.reading && !t.dots) {
+		ensure(
+			!parse(raw).some(
+				(x) => (x.reading || x.dots) && x.start < t.end && x.end > t.start,
+			),
+			"既存の装飾と重なっています",
+		);
+		const segments = segmenter.segment(raw);
+		ensure(
+			t.start < t.end &&
+				segments.containing(t.start)?.index === t.start &&
+				(t.end === raw.length || segments.containing(t.end)?.index === t.end),
+			"文字の境界を選んでください",
+		);
+	}
+	if (mode !== "削除")
+		ensure(
+			!/[｜《》\n]/.test(t.text),
+			"改行や装飾記号を含まない範囲を選んでください",
+		);
+	if (mode === "ルビ")
+		ensure(
+			reading.trim() && !/[｜《》\n]/.test(reading),
+			"読みを入力してください（装飾記号・改行は不可）",
+		);
+	const mark = t.reading && !before.startsWith("｜") ? "" : "｜";
+	const value =
+		mode === "削除"
+			? t.text
+			: mode === "傍点"
+				? `《《${t.text}》》`
+				: `${mark + t.text}《${reading}》`;
+	return raw.slice(0, t.start) + value + raw.slice(t.end);
+}
+// Textarea selection offsets use LF even when restored source text contains CRLF.
+export function sourceOffset(raw: string, offset: number) {
+	if (!raw.includes("\r\n")) return offset;
+	let index = 0;
+	for (let n = 0; n < offset && index < raw.length; n++) {
+		index += raw[index] === "\r" && raw[index + 1] === "\n" ? 2 : 1;
+	}
+	return index;
+}
+export function split(b: Block, start?: number, end = start) {
+	const s = b.rawText;
+	for (const t of parse(s))
+		if (t.dots || t.reading)
+			ensure(
+				start === undefined
+					? !s.slice(t.start, t.end).includes("\n")
+					: start <= t.start || start >= t.end,
+				"装飾の途中では分割できません",
+			);
+	if (start !== undefined) {
+		ensure(start === end, "範囲選択を解除し、カーソルを置いてください");
+		if (!start || start === s.length) return [b];
+		ensure(
+			segmenter.segment(s).containing(start)?.index === start,
+			"文字の境界を選んでください",
+		);
+	}
+	const lines =
+		start === undefined
+			? s.split("\n").filter((x) => x.trim())
+			: [s.slice(0, start), s.slice(start)];
+	return lines.length
+		? lines.map((rawText, i): Block => {
+				const kind =
+					b.manual || start !== undefined
+						? b.kind
+						: rawText.trimStart().startsWith("「")
+							? "会話"
+							: "地の文";
+				return {
+					...b,
+					id: i ? id() : b.id,
+					rawText,
+					kind,
+					dialogue: !i && kind === "会話" ? b.dialogue : null,
+				};
+			})
+		: [b];
+}
+export const merge = (a: Block, b: Block) => ({
+	...a,
+	rawText: [a.rawText, b.rawText].filter(Boolean).join("\n"),
+});
+
+export function checkPreset(w: Work, p: Preset) {
+	ensure(p.workId === w.id && p.name.trim(), "プリセット名を入力してください");
+	ensure(
+		!w.presets.some((x) => x.id !== p.id && x.name === p.name.trim()),
+		"同じプリセット名があります",
+	);
+	checkLayout(w, p);
+}
+export type Layout = Pick<Preset, "cols" | "rows" | "slots">;
+function checkLayout(w: Work, p: Layout) {
+	ensure(
+		Number.isSafeInteger(p.cols) &&
+			Number.isSafeInteger(p.rows) &&
+			p.cols > 0 &&
+			p.rows > 0 &&
+			Number.isSafeInteger(p.cols * p.rows),
+		"列・行に正の整数を指定してください",
+	);
+	ensure(p.slots.length, "表情名を1件以上入力してください");
+	const cells = new Set<string>(),
+		names = new Set<string>();
+	for (const { column, row, name, category } of p.slots) {
+		const cell = `${column}:${row}`;
+		ensure(
+			Number.isInteger(column) &&
+				Number.isInteger(row) &&
+				column >= 0 &&
+				row >= 0 &&
+				column < p.cols &&
+				row < p.rows &&
+				!cells.has(cell),
+			"マスの重複または範囲外です",
+		);
+		ensure(
+			name.trim() && !names.has(name.trim()),
+			`表情名が空欄または重複しています：${name}`,
+		);
+		ensure(
+			!category ||
+				w.categories.some((c) => c.type === "表情" && c.id === category),
+			"表情カテゴリを確認してください",
+		);
+		cells.add(cell);
+		names.add(name.trim());
+	}
+}
+// Recover the grid cell from region()'s rounded-down top-left pixel.
+function cellOf(a: ImageInfo, rect: Rect) {
+	return {
+		column: Math.ceil((rect.x * a.cols) / a.width),
+		row: Math.ceil((rect.y * a.rows) / a.height),
+	};
+}
+export function occupiedCells(images: ImageInfo[], faces: Face[]) {
+	const byId = new Map(images.map((a) => [a.id, a]));
+	const used = new Map<string, Set<number>>();
+	for (const f of faces) {
+		const a = byId.get(f.image);
+		if (!a) continue;
+		const { column, row } = cellOf(a, f.rect);
+		const slots = used.get(a.id) ?? new Set<number>();
+		slots.add(row * a.cols + column);
+		used.set(a.id, slots);
+	}
+	return used;
+}
+export function registeredSlots(w: Work, a: ImageInfo, person: string) {
+	const result = new Map<number, PresetSlot>();
+	for (const f of w.faces) {
+		if (f.image !== a.id || f.person !== person) continue;
+		const { column, row } = cellOf(a, f.rect);
+		result.set(row * a.cols + column, {
+			column,
+			row,
+			name: f.name,
+			category: f.category,
+		});
+	}
+	return result;
+}
+
+export function registerLayout(
+	w: Work,
+	p: Layout,
+	image: string,
+	person: string,
+): Work {
+	const a = w.images.find((x) => x.id === image);
+	ensure(
+		a && w.people.some((x) => x.id === person),
+		"元画像・人物を選択してください",
+	);
+	checkLayout(w, p);
+	ensure(
+		p.cols === a.cols && p.rows === a.rows,
+		"画像とプリセットの列・行が一致しません",
+	);
+	const names = new Set(
+		w.faces.filter((x) => x.person === person).map((x) => x.name.trim()),
+	);
+	const conflicts = p.slots.filter((x) => names.has(x.name.trim()));
+	ensure(
+		!conflicts.length,
+		"同名の表情があるため一括登録を中止しました：" +
+			conflicts.map((x) => x.name).join("、"),
+	);
+	const added = p.slots.map((x) => ({
+		workId: w.id,
+		id: id(),
+		person,
+		image,
+		category: x.category,
+		name: x.name.trim(),
+		rect: region(a, x.column, x.row),
+	}));
+	return { ...w, faces: [...w.faces, ...added] };
+}

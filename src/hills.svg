@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 158" fill="none">
+<title>夕日に染まる山と渡り鳥</title>
+<circle cx="243" cy="57" r="30" fill="#da754e"/>
+<path fill="#d5d6bb" d="M50 158Q125 82 177 90T330 50V158"/>
+<path fill="#8aa699" d="M100 158Q183 84 227 98T330 72V158"/>
+<path fill="#46746c" d="M80 158Q169 121 217 122T330 85V158"/>
+<path fill="#224c4a" d="M150 158Q246 114 330 127V158"/>
+<path stroke="#f5ddac" d="M196 158Q231 144 258 141T330 120M235 158Q251 151 294 139T330 128"/>
+<path stroke="#37565a" stroke-width="1.4" d="M163 42q6-1 10 4 3-7 10-9m-1 20q4 0 7 3 2-4 7-6m-52 5q4 0 7 3 2-4 7-6"/>
+<path stroke="#f8f6ef" stroke-width="2" stroke-linecap="round" d="M261 65h50m-19-6h22m-111 16h28"/>
+</svg>

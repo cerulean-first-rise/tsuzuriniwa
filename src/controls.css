@@ -1,0 +1,199 @@
+/* Shared by the editor, reader, library and connection test. */
+:root {
+	--action: #15534e;
+	--choice: #f1f3f5;
+	--chosen: #dcf0ff;
+	--selection: #19659a;
+	--danger: #a32132;
+}
+button,
+summary {
+	background: #fff;
+	color: var(--action);
+	border: 1px solid #667e7b;
+	border-radius: 10px;
+	min-height: 44px;
+	padding: 9px 11px;
+	margin: 3px 1px;
+	font:
+		600 14px / 1.65 system-ui,
+		sans-serif;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+input::file-selector-button {
+	background: white;
+	color: var(--action);
+	border: 1px solid #667e7b;
+	border-radius: 7px;
+	font: inherit;
+	padding: 6px;
+}
+button.primary {
+	background: var(--action);
+	border-color: var(--action);
+	color: white;
+	box-shadow: 0 2px 0 #0a3531;
+}
+button:is([aria-pressed], .link, .choice) {
+	background: var(--choice);
+	border-color: #c1cbd1;
+	color: #253d49;
+}
+button:is([aria-pressed="true"], .active) {
+	background: var(--chosen);
+	color: #103d60;
+	border-color: var(--selection);
+	box-shadow: inset 0 0 0 2px var(--selection);
+}
+/* Authoring only. Keep the kind visible while editing. */
+[data-kind="地の文"] {
+ --kind-bg: #fff;
+ --kind-border: #b9bec2;
+ --kind-label: #eff1f2;
+ --kind-ink: #41484d;
+}
+[data-kind="会話"] {
+ --kind-bg: #edf9f0;
+ --kind-border: #93c8a4;
+ --kind-label: #d7f0de;
+ --kind-ink: #215c39;
+}
+[data-kind="未設定"] {
+ --kind-bg: #fff9df;
+ --kind-border: #dbc16b;
+ --kind-label: #ffefb3;
+ --kind-ink: #755308;
+}
+article.card[data-kind] {
+ background: var(--kind-bg);
+ border-color: var(--kind-border);
+}
+article.card[data-kind].selected {
+ border-color: var(--selection);
+ box-shadow: inset 0 0 0 2px var(--selection);
+}
+.kind-heading {
+ display:flex;
+ align-items:center;
+ flex-wrap:wrap;
+ gap:8px;
+ margin-bottom:8px;
+ color:#526259;
+ font-size:13px;
+}
+.kind-heading small {
+ background:var(--kind-label);
+ color:var(--kind-ink);
+ border:1px solid var(--kind-border);
+ border-radius:6px;
+ padding:1px 8px;
+ font-weight:600;
+}
+article[data-kind] > button.link:enabled {
+ background:transparent;
+ color:inherit;
+ border-color:transparent;
+ margin-inline:0;
+}
+.kind-options button[data-kind]:enabled {
+ background:var(--kind-bg);
+ color:var(--kind-ink);
+ border-color:var(--kind-border);
+ padding-inline:5px;
+}
+.kind-options button[aria-pressed="true"]:enabled {
+ background:var(--kind-label);
+ border-color:currentColor;
+ box-shadow:inset 0 0 0 2px currentColor;
+}
+.kind-options button[aria-pressed="true"]::before {
+ content:"";
+ display:inline-block;
+ width:5px;
+ height:10px;
+ margin-right:7px;
+ border: solid currentColor;
+ border-width:0 2px 2px 0;
+ transform:rotate(45deg);
+}
+.strip button[aria-pressed] {
+	position: relative;
+	padding-inline: 18px;
+}
+.strip button[aria-pressed="true"]::after {
+	content: "";
+	position: absolute;
+	right: 5px;
+	top: 6px;
+	width: 5px;
+	height: 10px;
+	border: solid currentColor;
+	border-width: 0 3px 3px 0;
+	transform: rotate(45deg);
+}
+summary {
+	background: #f2f4f5;
+	color: #38494f;
+	border-color: #c7d0d3;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	list-style: none;
+}
+summary::-webkit-details-marker {
+	display: none;
+}
+summary::after {
+	content: "";
+	flex: none;
+	width: 8px;
+	height: 8px;
+	margin: 0 5px 4px;
+	border: solid currentColor;
+	border-width: 0 2px 2px 0;
+	transform: rotate(45deg);
+}
+details[open] > summary::after {
+	transform: rotate(225deg);
+	margin-block: 4px 0;
+}
+.danger,
+[role="alert"] {
+	color: var(--danger);
+}
+[role="alert"] {
+	background: #fff1f2;
+	border-inline-start: 4px solid var(--danger);
+	padding: 10px;
+}
+button.danger {
+	background: #fff1f2;
+	color: var(--danger);
+	border: 2px solid var(--danger);
+}
+button:disabled,
+input:disabled,
+input:disabled::file-selector-button,
+textarea:disabled,
+select:disabled {
+	background: #e2e5e8;
+	border: 1px dashed #838a91;
+	color: #565e65;
+	-webkit-text-fill-color: currentColor;
+	opacity: 1;
+	cursor: default;
+	box-shadow: none;
+}
+button:disabled > * {
+	color: inherit;
+	filter: grayscale(1);
+}
+button:not(:disabled):active {
+	filter: brightness(0.9);
+}
+:focus-visible {
+	outline: 3px solid #255ca2;
+	outline-offset: 2px;
+}

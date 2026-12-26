@@ -8,22 +8,27 @@
 	"scripts": {
 		"dev": "vite",
 		"typecheck": "tsc --noEmit",
-		"lint": "biome lint *.ts *.tsx tests",
-		"test": "vitest run tests/check.test.ts",
+		"lint": "biome lint *.ts *.tsx src tests tools",
+		"bench:edit": "node tools/edit-bench.mjs",
+		"test": "vitest run",
 		"build": "npm run typecheck && vite build",
 		"e2e": "playwright test",
-		"preview": "vite preview --host 0.0.0.0 --port 3000 --strictPort"
+		"preview": "vite preview --host 0.0.0.0 --port 3000 --strictPort",
+		"test:e2e": "npm run e2e"
 	},
 	"dependencies": {
+		"@zip.js/zip.js": "2.28.1",
 		"dexie": "^4.4.7",
 		"react": "^19.3.1",
-		"react-dom": "^19.3.1"
+		"react-dom": "^19.3.1",
+		"zod": "4.6.7"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.12",
 		"@playwright/test": "^1.66.1",
 		"@types/react": "^19.3.4",
 		"@types/react-dom": "^19.3.0",
+		"fake-indexeddb": "^6.2.9",
 		"typescript": "^7.1.2",
 		"vite": "^8.4.5",
 		"vitest": "^5.1.2"
