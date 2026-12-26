@@ -1,3 +1,4 @@
+import { Text, StoryBody } from "./story";
 import { BlockNav } from "./block-nav";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -31,26 +32,6 @@ export function jump(key?: string, focus = false) {
 		}),
 	);
 }
-export function Text({ raw }: { raw: string }) {
-	return (
-		<span className="text">
-			{parse(raw).map((t) =>
-				t.reading ? (
-					<ruby key={t.start}>
-						{t.text}
-						<rt>{t.reading}</rt>
-					</ruby>
-				) : t.dots ? (
-					<span className="dots" key={t.start}>
-						{t.text}
-					</span>
-				) : (
-					t.text
-				),
-			)}
-		</span>
-	);
-}
 // Saved blocks are immutable. Library and name-setting changes remount the editor.
 export const Story = memo(function Story({
 	s,
@@ -72,25 +53,6 @@ export const Story = memo(function Story({
 	);
 });
 
-export function StoryBody({
-	portrait,
-	name,
-	children,
-}: {
-	portrait?: ReactNode;
-	name?: string;
-	children: ReactNode;
-}) {
-	return (
-		<span className="story reading">
-			{portrait}
-			<span>
-				{name && <b className="name">{name}</b>}
-				{children}
-			</span>
-		</span>
-	);
-}
 function Mark({
 	b,
 	save,

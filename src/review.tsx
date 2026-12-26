@@ -7,7 +7,7 @@ import {
 	type Checker,
 	type Inspection,
 } from "./checks";
-import { Text } from "./pages";
+import { Text } from "./story";
 import type { Session } from "./store";
 
 export type Target = { chapter: string; checker: Checker };

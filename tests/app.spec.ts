@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { test, expect, type Page } from "@playwright/test";
 const url = "http://127.0.0.1:4174/";
 const F1 =
@@ -3055,4 +3056,293 @@ test("AT-TYPE07 地の文と会話を縦に表示し、名前を切り替えて�
 		}
 	});
 	expect(contents).toEqual([0, 0, 0, 0, 0]);
+});
+
+import {
+	ZipReader,
+	Uint8ArrayReader,
+	Uint8ArrayWriter,
+} from "@zip.js/zip.js/lib/zip-core-native.js";
+async function output(p: Page, format: string) {
+	const { tap } = ui(p);
+	await p.getByLabel("出力形式").selectOption(format);
+	await tap("作品を出力");
+	await expect(p.getByText(/出力完了/)).toBeVisible({ timeout: 15000 });
+	const [download] = await Promise.all([
+		p.waitForEvent("download"),
+		tap("ファイルを保存"),
+	]);
+	const chunks: Uint8Array[] = [];
+	for await (const chunk of await download.createReadStream())
+		chunks.push(chunk);
+	return Buffer.concat(chunks);
+}
+test("AT-OUT02 閲覧専用HTML・静的ZIPの共通表示、しおり、分離、文字列の安全性", async ({
+	page: p,
+}) => {
+	test.setTimeout(120000);
+	const { create, tap, fill, people, paste, face } = ui(p);
+	await create("非公開管理名");
+	await people();
+	for (const name of ["空章", "終章"]) {
+		await fill("章タイトル", name);
+		await tap("章を作成");
+	}
+	await p.getByText("終章", { exact: true }).first().click();
+	await paste("夜明け。");
+	await tap("‹ 章一覧");
+	await p.locator(".chapter-card .link").first().click();
+	await paste("「森」\n「海」");
+	const raw =
+		"「　｜光《ひかり》の《《向こう》》に、何があるんだろう。」\n\n" +
+		"月のしずく。".repeat(45);
+	for (const n of [0, 1]) {
+		await p.locator("article .link").nth(n).click();
+		await face("通常");
+		await fill("表示名", "非公開表示名");
+		await fill(
+			"本文",
+			n === 0 ? raw : '</script><img src=x onerror="window.secret=1">',
+		);
+		await tap("編集を閉じる");
+	}
+	await tap("‹ 章一覧");
+	await tap("作品設定");
+	await tap("ゴシック体");
+	await p.getByLabel("文字サイズ").selectOption("21");
+	await p.getByLabel("読者に名前を表示").click();
+	await expect(p.getByLabel("読者に名前を表示")).not.toBeChecked();
+	await expect(p.getByLabel("公開用タイトル")).toHaveValue("非公開管理名");
+	const title = "星</title><script>window.secret=1</script>";
+	await fill("公開用タイトル", title);
+	await fill("作者名（任意）", "レオン <b>作者</b>");
+	await tap("公開情報を保存");
+	const cover = p.getByLabel("タイトル画像（任意）");
+	await expect(ui(p).btn("公開情報を保存")).toHaveCount(0);
+	await expect(p.getByRole("status")).toHaveText("保存済み");
+	await expect(cover).toBeEnabled();
+	const file = {
+		name: "cover.png",
+		mimeType: "image/png",
+		buffer: Buffer.from(
+			await p.evaluate(
+				() => document.createElement("canvas").toDataURL().split(",")[1],
+			),
+			"base64",
+		),
+	};
+	await cover.setInputFiles(file);
+	await expect(p.locator(".front img")).toBeVisible();
+	p.once("dialog", (d) => d.accept());
+	await tap("タイトル画像を解除");
+	await expect(p.locator(".front img")).toHaveCount(0);
+	await cover.setInputFiles(file);
+	await expect(p.locator(".front img")).toBeVisible();
+	const originalCover = await p.locator(".front img").getAttribute("src");
+	await cover.setInputFiles({ ...file, name: "next.png" });
+	await expect(p.locator(".front img")).toBeVisible();
+	await expect
+		.poll(() => p.locator(".front img").getAttribute("src"))
+		.not.toBe(originalCover);
+	await expect(p.getByRole("status")).toHaveText("保存済み");
+	await p.reload();
+	await p.locator(".book .link").filter({ hasText: "非公開管理名" }).click();
+	await p.locator(".chapter-card .link").first().click();
+	await tap("読者画面");
+	const widths = [320, 375, 390, 768, 1280];
+	const author = [];
+	for (const width of widths) {
+		await p.setViewportSize({ width, height: 740 });
+		author.push(await readingLayout(p, ".paper > .reading"));
+	}
+	await tap("‹ 編集に戻る");
+	await tap("‹ 章一覧");
+	await tap("作品出力");
+	await expect(p.locator(".front h1")).toHaveText(title);
+	await expect(p.locator(".front img")).toBeVisible();
+	const single = await output(p, "html");
+	const zip = await output(p, "zip");
+	const reader = new ZipReader(new Uint8ArrayReader(zip), {
+		useWebWorkers: false,
+	});
+	const files = new Map<string, Uint8Array>();
+	for (const entry of await reader.getEntries())
+		if (!entry.directory)
+			files.set(entry.filename, await entry.getData(new Uint8ArrayWriter()));
+	await reader.close();
+	expect([...files.keys()].filter((x) => x.startsWith("images/"))).toEqual([
+		"images/face-0.png",
+		"images/cover.png",
+	]);
+	expect([...files.keys()].filter((x) => x.endsWith(".woff2"))).toHaveLength(2);
+	expect(
+		new DataView(
+			Uint8Array.from(files.get("images/face-0.png") ?? []).buffer,
+		).getUint32(16),
+	).toBe(144);
+	for (const html of [single, files.get("index.html")]) {
+		const content = new TextDecoder().decode(html);
+		for (const hidden of [
+			"非公開管理名",
+			"非公開表示名",
+			"美咲",
+			"笑顔",
+			"IMG-A.png",
+			"主人公",
+			"workId",
+			"displayName",
+			"indexedDB",
+		])
+			expect(content?.includes(hidden)).toBe(false);
+	}
+	const q = await p.context().newPage();
+	const unexpected: string[] = [];
+	await q.route("**/*", (r) => {
+		const path = r.request().url().split(`${url}books/test/`)[1];
+		const data = path === "story.html" ? single : files.get(path);
+		if (!data) {
+			unexpected.push(r.request().url());
+			return r.abort();
+		}
+		const mime = path.endsWith(".html")
+			? "text/html"
+			: path.endsWith(".css")
+				? "text/css"
+				: path.endsWith(".js")
+					? "text/javascript"
+					: path.endsWith(".png")
+						? "image/png"
+						: "font/woff2";
+		return r.fulfill({ body: Buffer.from(data), contentType: mime });
+	});
+	const btn = (name: string) => q.getByRole("button", { name, exact: true });
+	await q.goto(`${url}books/test/story.html`);
+	await expect(q.locator(".front p")).toHaveText("レオン <b>作者</b>");
+	await expect(btn("続きから読む")).toBeHidden();
+	await btn("最初から読む").click();
+	await expect(q.locator("#one .text")).toHaveCSS(
+		"font-family",
+		/綴り庭ゴシック/,
+	);
+	await expect(q.locator("#one .name")).toHaveCount(0);
+	await expect(q.locator("#one rt")).toHaveText("ひかり");
+	await expect(q.locator("#one .dots")).toHaveText("向こう");
+	for (const [i, width] of widths.entries()) {
+		await q.setViewportSize({ width, height: 740 });
+		const layout = await readingLayout(q, "#one .reading");
+		expect(layout.lines).toEqual(author[i].lines);
+		expect(layout.width).toBe(author[i].width);
+		expect(
+			await q.evaluate(() => document.documentElement.scrollWidth),
+		).toBeLessThanOrEqual(width);
+	}
+	await btn("次へ").click();
+	await expect(q.locator("#one .text")).toContainText("</script>");
+	expect(await q.evaluate(() => "secret" in window)).toBe(false);
+	await btn("スクロール表示").click();
+	await q.goto(`${url}books/test/index.html`);
+	await btn("続きから読む").click();
+	await expect(btn("ページ表示")).toBeVisible();
+	await expect(q.locator("#location")).toContainText("2 / 3");
+	await btn("ページ表示").click();
+	await btn("次へ").click();
+	await expect(q.locator("#location")).toContainText("終章");
+	await btn("おわり・タイトルへ").click();
+	await btn("章一覧").click();
+	await expect(q.getByRole("button", { name: /空章/ })).toBeDisabled();
+	await btn("終章").click();
+	await expect(q.locator("#one .text")).toHaveText("夜明け。");
+	expect(unexpected).toEqual([]);
+	await q.close();
+});
+
+test("AT-OUT03 閲覧方式の限定と初回表示、位置保存不可、出力拒否、版の独立", async ({
+	page: p,
+}) => {
+	test.setTimeout(90000);
+	const { create, tap, paste, btn } = ui(p);
+	await create();
+	await tap("作品出力");
+	await tap("作品を出力");
+	await expect(p.getByRole("alert")).toContainText("本文がありません");
+	await expect(btn("ファイルを保存")).toHaveCount(0);
+	await tap("‹ 章一覧");
+	await p.locator(".chapter-card .link").click();
+	await paste(
+		Array.from({ length: 25 }, (_, n) => `「朝の庭${n}」`).join("\n"),
+	);
+	await tap("‹ 章一覧");
+	const q = await p.context().newPage();
+	const editions = new Set<string>();
+	let data: Buffer;
+	await q.route(`${url}book`, (r) =>
+		r.fulfill({ body: data, contentType: "text/html" }),
+	);
+	await q.addInitScript(() => {
+		Object.defineProperty(window, "localStorage", {
+			get: () => {
+				throw Error("unavailable");
+			},
+		});
+		Object.defineProperty(document, "fonts", {
+			value: { load: () => new Promise(() => {}) },
+		});
+	});
+	for (const mode of ["page", "scroll", "both"]) {
+		await tap("作品設定");
+		await p.getByLabel("閲覧方式").selectOption(mode);
+		if (mode === "both")
+			await p.getByLabel("初回表示方式").selectOption("scroll");
+		await tap("公開情報を保存");
+		await tap("‹ 章一覧");
+		await tap("作品出力");
+		data = await output(p, "html");
+		await q.goto(`${url}book`);
+		await expect(q.locator("#resume")).toBeHidden();
+		await expect(q.locator(".front p,.front img")).toHaveCount(0);
+		editions.add(
+			await q
+				.locator("#config")
+				.evaluate((el) => JSON.parse(el.textContent ?? "").edition),
+		);
+		await q.getByRole("button", { name: "最初から読む" }).click();
+		const visible = mode === "page" ? "#one" : "#book";
+		await expect(q.locator(visible)).toBeVisible();
+		await expect(q.locator(`${visible} .portrait`)).toHaveCount(0);
+		await expect(q.locator("#switch")).toBeVisible({
+			visible: mode === "both",
+		});
+		if (mode !== "page") {
+			await q.locator("#paper").evaluate((el) => {
+				el.scrollTop = el.scrollHeight;
+			});
+			await expect(q.locator("#location")).toContainText("25 / 25");
+		}
+		if (mode === "both") {
+			await expect(q.locator("#notice")).toBeVisible({ timeout: 8000 });
+			await q.locator("#switch").click();
+			await expect(q.locator("#one")).toContainText("朝の庭24");
+		}
+		await tap("‹ 章一覧");
+	}
+	expect(editions.size).toBe(3);
+	await q.close();
+	await tap("作品出力");
+	await p.route("**/fonts/NOTICE.txt", (r) => r.abort());
+	await tap("作品を出力");
+	await expect(p.getByRole("alert")).toContainText("ライセンス");
+	await expect(btn("ファイルを保存")).toHaveCount(0);
+	await p.unroute("**/fonts/NOTICE.txt");
+	await tap("再試行");
+	await expect(btn("ファイルを保存")).toBeVisible({ timeout: 10000 });
+	const other = await p.context().newPage();
+	await other.goto(url);
+	await other.locator(".book .link").click();
+	await ui(other).tap("作品設定");
+	await ui(other).tap("ゴシック体");
+	await expect(other.getByRole("status")).toHaveText("保存済み");
+	await tap("ファイルを保存");
+	await expect(p.getByRole("alert")).toContainText("変更されました");
+	await expect(btn("ファイルを保存")).toHaveCount(0);
+	await other.close();
 });

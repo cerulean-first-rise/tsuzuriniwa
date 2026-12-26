@@ -3,7 +3,7 @@ import { id, region, type ImageInfo } from "./domain";
 import type { Session } from "./store";
 
 type PendingImage = { key: string; file: File };
-async function describeImage(
+export async function describeImage(
 	{ key, file }: PendingImage,
 	workId: string,
 	cols: number,

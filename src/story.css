@@ -1,0 +1,87 @@
+:root {
+	--reading-width: 375px;
+	--reading-leading: 2;
+	--reading-tracking: normal;
+	--reading-inset: 4px;
+	--reading-space: 16px;
+	--reading-face: 68px;
+	--reading-gap: 12px;
+	--reading-face-height: 100px;
+}
+.story {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--reading-gap);
+}
+.name {
+	display: block;
+	color: var(--ink);
+	font: 600 15px system-ui;
+}
+.dots {
+	text-emphasis: filled dot;
+	-webkit-text-emphasis: filled dot;
+}
+.portrait {
+	display: block;
+	width: var(--reading-face);
+	flex: none;
+}
+.portrait canvas,
+.portrait img {
+	width: 100%;
+	height: auto;
+	max-height: var(--reading-face-height);
+	object-fit: contain;
+	border-radius: 9px;
+	display: block;
+}
+.story > span:last-child {
+	flex: 1;
+}
+.reading {
+	padding-block: var(--reading-space);
+	text-align: left;
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
+.reading .text {
+	display: block;
+	font: 400 var(--reading-size) / var(--reading-leading) var(--reading-font);
+	letter-spacing: var(--reading-tracking);
+	word-spacing: normal;
+	line-break: auto;
+	word-break: normal;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	text-align: left;
+}
+
+.front {
+	text-align: center;
+	padding: 20px 0;
+	color: #194647;
+}
+.front h1 {
+	font: 600 1.6rem / 1.6 var(--reading-font);
+	letter-spacing: 0.06em;
+	margin: 18px 0 8px;
+}
+.front img {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	max-height: 42dvh;
+	object-fit: contain;
+	margin: auto;
+	border-radius: 8px;
+}
+.front p {
+	margin: 0 0 1.25rem;
+	font-size: 15px;
+}
+.front button:not([hidden]) {
+	display: block;
+	width: 100%;
+	margin: 10px auto;
+}

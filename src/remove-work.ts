@@ -1,3 +1,4 @@
+import { originals as allImages } from "./domain";
 import { ensure, type Work } from "./domain";
 import { works, assets, db, sizes, rows } from "./store";
 
@@ -11,7 +12,7 @@ export async function removeWork(work: Work, count: number) {
 				stored.revision === work.revision &&
 				stored.title === work.title &&
 				(await blocks.count()) === count &&
-				(await originals.count()) === work.images.length,
+				(await originals.count()) === allImages(work).length,
 			"作品の内容が変わったか、保存内容が一致しません。再読み込みしてから確認してください。",
 		);
 		await blocks.delete();

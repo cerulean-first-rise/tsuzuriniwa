@@ -206,7 +206,7 @@ it.each(["未対応版", "パス", "不正参照", "型", "重複ID", "画像欠
 				rows: 1,
 			});
 		await add("manifest.json", {
-			formatVersion: reason === "未対応版" ? 4 : 1,
+			formatVersion: reason === "未対応版" ? 5 : 1,
 			exportedAt: new Date().toISOString(),
 			works: [a, b].map((w) => ({
 				id: w.id,
@@ -820,3 +820,54 @@ it.each([
 		expect(await snapshot()).toEqual([[], [], []]);
 	},
 );
+
+it("AT-OUT01 公開設定とタイトル画像をv4・両コピーで独立させ、変更・失敗・解除・削除を容量と同期", async () => {
+	const { w } = await fixture();
+	const s = await openWork(w.id, () => {});
+	const publication = {
+		title: "公開名",
+		author: "ミリア",
+		mode: "both",
+		initial: "scroll",
+	} as const;
+	await s.write({ ...s.work, publication });
+	const cover = { ...w.images[0], id: id(), cols: 1 };
+	const file = new Blob(["title"], { type: "image/png" });
+	await s.setCover(cover, file);
+	expect((await sizes.get(w.id))?.imageBytes).toBe(8);
+	expect(await sizes.get(w.id)).toEqual(await recalculate(w.id));
+	const single = await backup(w.id);
+	expect(new TextDecoder().decode(await single.arrayBuffer())).toContain(
+		'"formatVersion":4',
+	);
+	const both = await backup();
+	const copies = [
+		await copyWork(w.id, "全", false),
+		await copyWork(w.id, "素材", true),
+		...(await restore(single)),
+		...(await restore(both)).filter((x) => x.cover),
+	];
+	expect(copies).toHaveLength(4);
+	for (const c of copies) {
+		expect(c.publication).toEqual(publication);
+		expect(c.cover?.id).not.toBe(cover.id);
+		expect(c.cover?.workId).toBe(c.id);
+		expect(c.images).toHaveLength(1);
+		expect(await sizes.get(c.id)).toEqual(await recalculate(c.id));
+		const next = await openWork(c.id, () => {});
+		await removeWork(c, next.all.length);
+		expect(await assets.where("workId").equals(c.id).count()).toBe(0);
+	}
+	const before = await snapshot();
+	await expect(
+		s.setCover({ ...cover, id: w.images[0].id }, file),
+	).rejects.toThrow();
+	expect(await snapshot()).toEqual(before);
+	const replace = { ...cover, id: id() };
+	await s.setCover(replace, file);
+	expect(await assets.get(cover.id)).toBeUndefined();
+	await s.setCover();
+	expect((await sizes.get(w.id))?.imageBytes).toBe(3);
+	expect(await assets.get(replace.id)).toBeUndefined();
+	expect(s.work.images).toEqual(w.images);
+});

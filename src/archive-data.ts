@@ -1,3 +1,4 @@
+import { originals as allImages } from "./domain";
 import { validateInspections, remapInspections } from "./checks";
 import { z } from "zod";
 import {
@@ -42,7 +43,23 @@ const inspection = z.strictObject({
 		)
 		.min(1),
 });
+const image = z.strictObject({
+	...entry,
+	width: index,
+	height: index,
+	cols: index,
+	rows: index,
+});
 const work = z.strictObject({
+	publication: z
+		.strictObject({
+			title: text,
+			author: text,
+			mode: z.enum(["page", "scroll", "both"]),
+			initial: z.enum(["page", "scroll"]),
+		})
+		.optional(),
+	cover: image.optional(),
 	reading: z
 		.strictObject({
 			font: z.enum(["mincho", "gothic"]),
@@ -68,15 +85,7 @@ const work = z.strictObject({
 			category,
 		}),
 	),
-	images: z.array(
-		z.strictObject({
-			...entry,
-			width: index,
-			height: index,
-			cols: index,
-			rows: index,
-		}),
-	),
+	images: z.array(image),
 	faces: z.array(
 		z.strictObject({
 			...entry,
@@ -111,9 +120,14 @@ const block = z.strictObject({
 });
 const data = z.strictObject({ work, blocks: z.array(block) });
 export type Payload = { work: Work; blocks: Block[] };
-export const version = 3;
+export const version = 4;
 export const manifestSchema = z.strictObject({
-	formatVersion: z.union([z.literal(1), z.literal(2), z.literal(version)]),
+	formatVersion: z.union([
+		z.literal(1),
+		z.literal(2),
+		z.literal(3),
+		z.literal(version),
+	]),
 	exportedAt: z.iso.datetime(),
 	works: z
 		.array(
@@ -143,7 +157,7 @@ export function checked(value: unknown, keys: Set<string>): Payload {
 		...w.chapters,
 		...w.categories,
 		...w.people,
-		...w.images,
+		...allImages(w),
 		...w.faces,
 		...w.presets,
 		...blocks,
@@ -181,7 +195,7 @@ export function reissue({ work: w, blocks }: Payload) {
 		...w.chapters,
 		...w.categories,
 		...w.people,
-		...w.images,
+		...allImages(w),
 		...w.faces,
 		...w.presets,
 		...blocks,

@@ -1,3 +1,4 @@
+import { OutputPanel } from "./output-panel";
 import { Settings, useReadingFont, readingStyle } from "./reading";
 import type { CSSProperties } from "react";
 import { Review, CheckStatus, type Target } from "./review";
@@ -107,7 +108,8 @@ function App() {
 	return (
 		<main
 			data-reading={
-				(s && ["作品設定", "編集", "読者"].includes(page)) || undefined
+				(s && ["作品設定", "作品出力", "編集", "読者"].includes(page)) ||
+				undefined
 			}
 			style={readingStyle(s?.work.reading, fontState) as CSSProperties}
 		>
@@ -328,7 +330,9 @@ function App() {
 								className={s.status === "保存失敗" ? "danger" : undefined}
 								role="status"
 							>
-								{s.status}
+								{page === "作品設定" && locked && s.status === "保存済み"
+									? "未保存"
+									: s.status}
 							</small>
 						</nav>
 					)}
@@ -381,7 +385,16 @@ function App() {
 								}}
 							/>
 						) : page === "作品設定" ? (
-							<Settings s={s} loading={fontState === "loading"} />
+							<Settings lock={lock} s={s} loading={fontState === "loading"} />
+						) : page === "作品出力" ? (
+							<OutputPanel
+								s={s}
+								lock={lock}
+								settings={() => {
+									go("作品設定");
+									window.scrollTo(0, 0);
+								}}
+							/>
 						) : page === "チェック" && target ? (
 							<Review
 								s={s}
@@ -455,6 +468,9 @@ function Chapters({
 				</button>
 				<button type="button" disabled={locked} onClick={() => go("作品設定")}>
 					<span aria-hidden="true">⚙ </span>作品設定
+				</button>
+				<button type="button" disabled={locked} onClick={() => go("作品出力")}>
+					作品出力
 				</button>
 				<label>
 					<input

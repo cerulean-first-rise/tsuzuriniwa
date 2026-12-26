@@ -195,6 +195,24 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 		await p.locator(".book .link").filter({ hasText: "合成長編" }).click();
 		await p.getByRole("heading", { name: "章一覧" }).waitFor();
 	});
+	await tap("作品出力");
+	for (const format of ["html", "zip"]) {
+		await p.getByLabel("出力形式").selectOption(format);
+		await measure(`publish-${format}`, async () => {
+			await tap("作品を出力");
+			await expect(p.getByText(/出力完了/)).toBeVisible({ timeout: 180000 });
+		});
+		const [file] = await Promise.all([
+			p.waitForEvent("download"),
+			tap("ファイルを保存"),
+		]);
+		let bytes = 0;
+		for await (const chunk of await file.createReadStream())
+			bytes += chunk.length;
+		console.log("EXPORT", browserName, format, bytes);
+		expect(bytes).toBeGreaterThan(1000000);
+	}
+	await tap("‹ 章一覧");
 	await measure("blocks", async () => {
 		await p.getByText("章0", { exact: true }).click();
 		await expect(p.locator("article")).toHaveCount(500, { timeout: 60000 });

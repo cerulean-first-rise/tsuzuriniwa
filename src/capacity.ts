@@ -1,3 +1,4 @@
+import { originals as allImages } from "./domain";
 import type { Work, Block } from "./domain";
 
 export const MiB = 1024 * 1024;
@@ -46,7 +47,7 @@ export function measure(
 	let largest = 0,
 		pixels = 0,
 		imageBytes = 0;
-	for (const image of w.images)
+	for (const image of allImages(w))
 		pixels = Math.max(pixels, image.width * image.height);
 	for (const a of originals) {
 		imageBytes += a.size;

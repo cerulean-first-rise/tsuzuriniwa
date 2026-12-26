@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Session } from "./store";
-import { StoryBody, Text } from "./pages";
+import { StoryBody, Text } from "./story";
+import { PublicSettings } from "./public-settings";
 import {
 	defaultReading,
 	minSize,
@@ -69,7 +70,15 @@ export function useReadingFont(work?: Work): FontState {
 		: "loading";
 }
 
-export function Settings({ s, loading }: { s: Session; loading: boolean }) {
+export function Settings({
+	s,
+	loading,
+	lock,
+}: {
+	s: Session;
+	loading: boolean;
+	lock: (v: boolean) => void;
+}) {
 	const current = s.work.reading ?? defaultReading;
 	function save(next: Reading) {
 		if (current.font === next.font && current.size === next.size) return;
@@ -142,6 +151,7 @@ export function Settings({ s, loading }: { s: Session; loading: boolean }) {
 					<Text raw="「もう少し、ここで《《待とう》》か。｜夕暮《ゆうぐ》れの庭もきれいだよ」" />
 				</StoryBody>
 			</div>
+			<PublicSettings s={s} lock={lock} />
 		</section>
 	);
 }

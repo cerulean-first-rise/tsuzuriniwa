@@ -56,7 +56,28 @@ export const minSize = 14,
 	maxSize = 26;
 export type Reading = { font: "mincho" | "gothic"; size: number };
 export const defaultReading: Reading = { font: "mincho", size: 19 };
+export type Publication = {
+	title: string;
+	author: string;
+	mode: "page" | "scroll" | "both";
+	initial: "page" | "scroll";
+};
+export function publication(w: Work): Publication {
+	return (
+		w.publication ?? {
+			title: w.title,
+			author: "",
+			mode: "both",
+			initial: "page",
+		}
+	);
+}
+export function originals(w: Work) {
+	return w.cover ? [...w.images, w.cover] : w.images;
+}
 export type Work = {
+	publication?: Publication;
+	cover?: ImageInfo;
 	reading?: Reading;
 	checks?: import("./checks").Inspection[];
 	presets: Preset[];
@@ -128,6 +149,17 @@ export function region(a: ImageInfo, c: number, r: number) {
 }
 export function validate(w: Work, blocks: Block[]) {
 	ensure(w.title.trim() && w.chapters.length);
+	if (w.publication) {
+		const { title, author, mode, initial } = w.publication;
+		ensure(
+			title.trim() &&
+				typeof author === "string" &&
+				["page", "scroll", "both"].includes(mode) &&
+				["page", "scroll"].includes(initial),
+			"公開用作品情報を確認してください",
+		);
+	}
+	if (w.cover) ensure(w.cover.cols === 1 && w.cover.rows === 1);
 	if (w.reading !== undefined) {
 		const { font, size } = w.reading;
 		ensure(
@@ -142,7 +174,7 @@ export function validate(w: Work, blocks: Block[]) {
 	for (const e of [
 		...w.chapters,
 		...w.people,
-		...w.images,
+		...originals(w),
 		...w.categories,
 		...w.faces,
 		...w.presets,
@@ -157,7 +189,7 @@ export function validate(w: Work, blocks: Block[]) {
 		ensure(c.sortOrder === i);
 	});
 	for (const preset of w.presets) checkPreset(w, preset);
-	for (const a of w.images) region(a, 0, 0);
+	for (const a of originals(w)) region(a, 0, 0);
 	// Validate every reference once per save without scanning the entire library per block.
 	const categories = new Map(w.categories.map((c) => [c.id, c.type]));
 	const images = new Map(w.images.map((a) => [a.id, a]));

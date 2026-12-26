@@ -1,3 +1,4 @@
+import { originals as allImages } from "./domain";
 import { checked, reissue } from "./archive-data";
 import { create, ensure } from "./domain";
 import { measure, blockBytes, type Capacity } from "./capacity";
@@ -44,9 +45,9 @@ export async function copyWork(
 			await works.add(work);
 			if (blocks.length) await rows.bulkAdd(blocks);
 			const info: Capacity["originals"] = [];
-			const total = original.images.length;
+			const total = allImages(original).length;
 			progress?.(0, total);
-			for (const meta of original.images) {
+			for (const meta of allImages(original)) {
 				const asset = await assets.get(meta.id);
 				ensure(
 					asset?.workId === source && asset.bytes.byteLength > 0,

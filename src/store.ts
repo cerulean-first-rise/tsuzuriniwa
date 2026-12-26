@@ -1,3 +1,4 @@
+import { originals as allImages } from "./domain";
 import { refreshChecks } from "./checks";
 import {
 	chapterChange,
@@ -42,7 +43,7 @@ export async function recalculate(id: string) {
 		const work = await works.get(id);
 		ensure(work);
 		const originals: Capacity["originals"] = [];
-		for (const meta of work.images) {
+		for (const meta of allImages(work)) {
 			const asset = await assets.get(meta.id);
 			ensure(asset?.workId === work.id, "元画像を確認できません");
 			originals.push({
@@ -230,6 +231,17 @@ export class Session {
 			content,
 		);
 	}
+	async setCover(cover?: Work["cover"], file?: Blob) {
+		ensure(!!cover === !!file);
+		await this.commit(
+			{ ...this.work, cover },
+			[],
+			[],
+			file ? [file] : [],
+			true,
+			this.work.cover?.id,
+		);
+	}
 	private async commit(
 		w: Work,
 		remove: Block[],
@@ -240,8 +252,8 @@ export class Session {
 	) {
 		ensure(w.id === this.work.id && w.revision === this.work.revision);
 		ensure(
-			w.images.length ===
-				this.work.images.length + files.length - (deleted ? 1 : 0),
+			allImages(w).length ===
+				allImages(this.work).length + files.length - (deleted ? 1 : 0),
 		);
 		const removed = new Set(remove.map((x) => x.id));
 		const all = order(w, [
@@ -278,7 +290,10 @@ export class Session {
 			}
 			const added: Capacity["originals"] = [];
 			for (const [i, file] of files.entries()) {
-				const image = w.images[this.work.images.length + i];
+				const image =
+					w.cover?.id !== this.work.cover?.id
+						? w.cover
+						: w.images[this.work.images.length + i];
 				ensure(image && file.size);
 				// Keep just one original in JS memory while writing the batch.
 				const bytes = single ?? (await Dexie.waitFor(file.arrayBuffer()));
@@ -310,7 +325,10 @@ export class Session {
 			if (cache?.revision === w.revision) {
 				if (deleted)
 					cache.originals = cache.originals.filter((x) => x.id !== deleted);
-				cache.originals.push(...added);
+				// A cover is always last in the archive manifest, even when portraits are added later.
+				if (w.cover && w.cover.id === this.work.cover?.id && added.length)
+					cache.originals.splice(cache.originals.length - 1, 0, ...added);
+				else cache.originals.push(...added);
 				const changed = cache.blockBytes - blockBytes(remove) + blockBytes(put);
 				await sizes.put(measure(next, all.length, changed, cache.originals));
 			} else await recalculate(w.id);

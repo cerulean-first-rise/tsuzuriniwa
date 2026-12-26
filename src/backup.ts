@@ -1,3 +1,4 @@
+import { originals as allImages } from "./domain";
 import { measure, blockBytes, limits, dataPath, imagePath } from "./capacity";
 import {
 	BlobReader,
@@ -75,7 +76,9 @@ export async function backup(key = "") {
 				},
 				keys,
 			);
-			if (w.reading) manifest.formatVersion = version;
+			if (w.publication || w.cover) manifest.formatVersion = version;
+			else if (w.reading && manifest.formatVersion < 3)
+				manifest.formatVersion = 3;
 			else if (w.checks && manifest.formatVersion === 1)
 				manifest.formatVersion = 2;
 			const bytes = encode(payload);
@@ -84,7 +87,7 @@ export async function backup(key = "") {
 			const path = dataPath(w.id);
 			append(path, bytes);
 			const entries = [];
-			for (const meta of w.images) {
+			for (const meta of allImages(w)) {
 				const asset = await assets.get(meta.id);
 				ensure(
 					asset?.workId === w.id && asset.bytes instanceof ArrayBuffer,
@@ -183,6 +186,7 @@ async function unpack(file: Blob) {
 		ensure(
 			raw.formatVersion === 1 ||
 				raw.formatVersion === 2 ||
+				raw.formatVersion === 3 ||
 				raw.formatVersion === version,
 			unsupported,
 		);
@@ -196,13 +200,17 @@ async function unpack(file: Blob) {
 			const payload = checked(await json(item.path, limits.json), keys);
 			const w = payload.work;
 			ensure(raw.formatVersion >= 2 || !w.checks, invalid);
-			ensure(raw.formatVersion === version || !w.reading, invalid);
+			ensure(raw.formatVersion >= 3 || !w.reading, invalid);
 			ensure(
-				w.id === item.id && item.assets.length === w.images.length,
+				raw.formatVersion === version || (!w.cover && !w.publication),
+				invalid,
+			);
+			ensure(
+				w.id === item.id && item.assets.length === allImages(w).length,
 				invalid,
 			);
 			const loaded: Asset[] = [];
-			for (const [i, meta] of w.images.entries()) {
+			for (const [i, meta] of allImages(w).entries()) {
 				const a = item.assets[i];
 				ensure(a.id === meta.id && a.path === imagePath(w.id, a.id), invalid);
 				const bytes = await take(a.path, limits.image);
@@ -248,7 +256,7 @@ export async function restore(file: Blob) {
 				work,
 				blocks.length,
 				blockBytes(blocks),
-				work.images.map((image) => {
+				allImages(work).map((image) => {
 					const info = originals.get(image.id);
 					ensure(info);
 					return info;

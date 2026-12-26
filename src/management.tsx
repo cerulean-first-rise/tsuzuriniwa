@@ -56,8 +56,8 @@ export function Removal({
 			<p>
 				{work.chapters.length}章 ・ {count}ブロック
 				<br />
-				元画像 {work.images.length}枚 ・ 人物 {work.people.length}人 ・ 表情{" "}
-				{work.faces.length}件<br />
+				元画像 {work.images.length}枚{work.cover && " ＋ タイトル画像1枚"} ・
+				人物 {work.people.length}人 ・ 表情 {work.faces.length}件<br />
 				バックアップ概算 {amount(estimate([capacity], false).zip)}
 			</p>
 			<p className="danger">
