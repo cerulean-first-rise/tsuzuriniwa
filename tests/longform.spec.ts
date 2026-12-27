@@ -235,7 +235,7 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 		console.log("EXPORT", browserName, format, bytes);
 		expect(bytes).toBeGreaterThan(1000000);
 		if (format === "html") {
-			await measure("open-html", async () => {
+			await measure("open-html-and-next-chapter", async () => {
 				const [tab] = await Promise.all([
 					p.context().waitForEvent("page"),
 					tap("出力作品を開く ↗"),
@@ -243,6 +243,15 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 				const frame = tab.frameLocator("iframe");
 				await frame.locator("#title [data-start]").click({ timeout: 60000 });
 				await expect(frame.locator("#one .text")).toBeVisible();
+				await frame.locator("#switch").tap();
+				await expect(frame.locator("#book section")).toHaveCount(1);
+				await expect(frame.locator(".story")).toHaveCount(500);
+				await frame.getByRole("button", { name: "末尾へ" }).tap();
+				await expect(frame.locator(".nav-position")).toContainText("500 / 500");
+				await frame.locator(".chapter-link").last().tap();
+				await expect(frame.locator("#location")).toHaveText("章1");
+				await expect(frame.locator(".story")).toHaveCount(500);
+				await expect(frame.locator(".nav-position")).toContainText("1 / 500");
 				await tab.close();
 			});
 		}

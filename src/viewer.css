@@ -87,12 +87,8 @@ footer {
 #paper::-webkit-scrollbar {
 	display: none;
 }
-#book section + section,
 .story + .story {
 	border-top: 1px solid #dcded7;
-}
-#book h2 {
-	text-align: center;
 }
 .end {
 	text-align: center;
@@ -112,4 +108,56 @@ footer {
 	border-radius: 8px;
 	font-size: 14px;
 	pointer-events: none;
+}
+#steps,
+#jump,
+#reading > nav {
+	flex: none;
+}
+#steps button {
+	flex: 1;
+}
+.chapter-link {
+	display: block;
+	width: 100%;
+	margin-block: 8px;
+}
+.chapter-link small,
+#next small {
+	display: block;
+	font-weight: 400;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+#jump {
+	padding: 3px 5px;
+	background: #fffefa;
+	border: 1px solid #c1cbd1;
+	border-radius: 14px;
+	box-shadow: 0 -3px 12px #122c3415;
+}
+.nav-line {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 4px;
+}
+#jump button {
+	font-size: 13px;
+}
+.nav-position {
+	font-variant-numeric: tabular-nums;
+	border-color: transparent;
+	background: transparent;
+	padding-inline: 0;
+}
+#jump input:not([hidden]) {
+	display: block;
+	width: 100%;
+	height: 44px;
+	margin: 0;
+	padding: 0;
+	accent-color: #15534e;
+	touch-action: none;
 }

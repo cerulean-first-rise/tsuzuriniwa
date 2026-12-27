@@ -3508,9 +3508,12 @@ test("AT-OUT02 閲覧専用HTML・静的ZIPの共通表示、しおり、分離�
 	await q.goto(`${url}books/test/index.html`);
 	await btn("続きから読む").click();
 	await expect(btn("ページ表示")).toBeVisible();
-	await expect(q.locator("#location")).toContainText("2 / 3");
+	await expect(q.locator(".nav-position")).toContainText("2 / 2");
 	await btn("ページ表示").click();
-	await btn("次へ").click();
+	await expect(q.locator("#location")).toContainText("2 / 2");
+	await expect(q.locator("#next")).toContainText("次の章へ");
+	await expect(q.locator("#next small")).toHaveText("終章");
+	await q.locator("#next").tap();
 	await expect(q.locator("#location")).toContainText("終章");
 	await btn("おわり・タイトルへ").click();
 	await btn("章一覧").click();
@@ -3551,18 +3554,31 @@ test("AT-OUT02 閲覧専用HTML・静的ZIPの共通表示、しおり、分離�
 		await q.locator("#book .portrait img").first().tap();
 		await expect(q.locator("#one rt")).toHaveText("ひかり");
 		await btn("スクロール表示").tap();
-		await q.locator("#book section").last().locator("h2").tap();
+		await expect(q.locator("#book h2")).toHaveCount(0);
+		await expect(q.locator("#book section")).toHaveCount(1);
+		await expect(q.locator("#book .story")).toHaveCount(2);
+		await expect(q.locator("#location")).not.toContainText("/");
+		await q.locator("#location").tap();
+		await expect(q.locator("#book .chapter-link")).toHaveText("次の章へ →終章");
+		await q.locator("#book .chapter-link").tap();
+		await expect(q.locator("#book .story")).toHaveCount(1);
+		await expect(q.locator("#jump")).toBeHidden();
+		await expect(q.locator("#book .end")).toBeVisible();
+		await expect(q.locator("#book .chapter-link")).toContainText("前の章へ");
+		await q.locator("#book .chapter-link").tap();
+		await expect(q.locator(".nav-position")).toContainText("1 / 2");
+		await q.locator("#book .chapter-link").tap();
 		await expect(q.locator("#book")).toBeVisible();
 		await q.locator("#book .text").last().tap();
-		await expect(q.locator("#location")).toContainText("終章　3 / 3");
+		await expect(q.locator("#location")).toContainText("終章　1 / 1");
 		await expect(q.locator("#one .text")).toHaveText("夜明け。");
 		await q.reload();
 		await btn("続きから読む").tap();
 		await expect(q.locator("#one .text")).toHaveText("夜明け。");
-		await btn("前へ").tap();
+		await btn("前の章へ").tap();
 		await btn("スクロール表示").tap();
 		await expect(q.locator("#book .story").nth(1)).toBeInViewport();
-		await expect(q.locator("#location")).toContainText("2 / 3");
+		await expect(q.locator(".nav-position")).toContainText("2 / 2");
 		await q.locator("#book .story").nth(1).tap();
 		await expect(q.locator("#one .text")).toContainText("</script>");
 	}
@@ -3635,13 +3651,16 @@ test("AT-OUT03 閲覧方式の限定と初回表示、位置保存不可、出�
 			if (mode === "both") {
 				await expect(q.locator("#one .text")).toHaveText("「朝の庭1」");
 				await q.locator("#switch").tap();
-				await expect(q.locator("#location")).toContainText("2 / 25");
+				await expect(q.locator(".nav-position")).toContainText("2 / 25");
 			}
 			await expect(q.locator("#book")).toBeVisible();
+			await expect(q.locator("#jump")).toBeVisible();
+			await q.getByRole("button", { name: "先頭へ" }).tap();
+			await expect(q.locator(".nav-position")).toContainText("1 / 25");
 			await q.locator("#paper").evaluate((el) => {
 				el.scrollTop = el.scrollHeight;
 			});
-			await expect(q.locator("#location")).toContainText("25 / 25");
+			await expect(q.locator(".nav-position")).toContainText("25 / 25");
 		}
 		if (mode === "both") {
 			await expect(q.locator("#notice")).toBeVisible({ timeout: 8000 });
@@ -4288,4 +4307,163 @@ test("AT-OUT04 保存済みHTMLを隔離して開き、位置を復元。編集�
 	await tap("‹ 章一覧");
 	await p.locator(".chapter-card .link").click();
 	await expect(p.locator("article").nth(1)).toContainText("改訂した文章");
+});
+
+test("AT-OUT07 章単位の描画、2000件の高速ジャンプと読書位置、1件の中間章", async ({
+	page: p,
+	browserName,
+}) => {
+	test.setTimeout(180000);
+	p.setDefaultTimeout(30000);
+	const { create, tap, fill, paste } = ui(p);
+	await create();
+	await p.locator(".chapter-card .link").click();
+	await paste("序文");
+	await tap("‹ 章一覧");
+	for (const name of ["長い章", "空章", "幕間", "終章"]) {
+		await fill("章タイトル", name);
+		await tap("章を作成");
+		const card = p.locator(".chapter-card .link").filter({ hasText: name });
+		await expect(card).toBeVisible();
+		if (name === "空章") continue;
+		await card.click();
+		await paste(
+			name === "長い章"
+				? Array.from({ length: 2000 }, (_, i) =>
+						i >= 980 && i <= 1020
+							? `${i + 1}番${"長文".repeat(220)}`
+							: `${i + 1}番`,
+					).join("\n")
+				: `${name}の本文`,
+		);
+		await tap("‹ 章一覧");
+	}
+	await tap("作品出力");
+	const data = await output(p, "html");
+	const q = await p.context().newPage();
+	await q.setViewportSize({ width: 320, height: 650 });
+	await q.route(`${url}jump.html`, (r) =>
+		r.fulfill({ body: data, contentType: "text/html" }),
+	);
+	await q.goto(`${url}jump.html`);
+	const button = (name: string) => q.getByRole("button", { name, exact: true });
+	const pos = q.locator(".nav-position"),
+		slider = q.getByRole("slider"),
+		paper = q.locator("#paper"),
+		location = q.locator("#location");
+	const mark = () =>
+		q.evaluate(() =>
+			JSON.parse(
+				Object.entries(localStorage).find(([key]) =>
+					key.startsWith("tsuzuri-reader-v1:"),
+				)?.[1] ?? "null",
+			),
+		);
+	await button("最初から読む").tap();
+	await expect(q.locator("#prev")).toBeDisabled();
+	await expect(q.locator("#next small")).toHaveText("長い章");
+	await q.locator("#next").tap();
+	await expect(location).toHaveText("長い章　1 / 2000");
+	await expect(q.locator("#prev")).toHaveText("前の章へ");
+	await button("スクロール表示").tap();
+	await expect(q.locator("#book .story")).toHaveCount(2000);
+	await expect(pos).toContainText("1 / 2000");
+	await expect(location).toHaveText("長い章");
+	await expect(slider).toBeHidden();
+	await expect(q.locator("#book .text").first()).toHaveCSS(
+		"font-family",
+		/綴り庭明朝/,
+	);
+	const width = await paper.evaluate((el) => el.clientWidth);
+	await pos.tap();
+	await expect(slider).toBeVisible();
+	expect(await paper.evaluate((el) => el.clientWidth)).toBe(width);
+	expect(await q.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		320,
+	);
+	const box = await slider.boundingBox();
+	if (!box) throw Error();
+	const y = box.y + box.height / 2;
+	const touch =
+		browserName === "chromium" ? await q.context().newCDPSession(q) : null;
+	if (touch) {
+		await touch.send("Input.dispatchTouchEvent", {
+			type: "touchStart",
+			touchPoints: [{ x: box.x + 14, y }],
+		});
+		await touch.send("Input.dispatchTouchEvent", {
+			type: "touchMove",
+			touchPoints: [{ x: box.x + box.width / 2, y }],
+		});
+	} else {
+		await q.mouse.move(box.x + 14, y);
+		await q.mouse.down();
+		await q.mouse.move(box.x + box.width / 2, y, { steps: 16 });
+	}
+	const n = Number(await slider.inputValue());
+	expect(Math.abs(n - 1000)).toBeLessThan(15);
+	await expect(pos).toContainText(`${n} / 2000`);
+	expect(await paper.evaluate((el) => el.scrollTop)).toBe(0);
+	expect(await mark()).toEqual({ chapter: 1, i: 1, mode: "scroll" });
+	const start = Date.now();
+	if (touch) {
+		await touch.send("Input.dispatchTouchEvent", {
+			type: "touchEnd",
+			touchPoints: [],
+		});
+		await touch.detach();
+	} else await q.mouse.up();
+	await expect(q.locator("#book .story").nth(n - 1)).toBeInViewport();
+	console.log(
+		"AT-OUT07",
+		browserName,
+		"release to visible",
+		Date.now() - start,
+		"ms",
+	);
+	expect(await mark()).toEqual({ chapter: 1, i: n, mode: "scroll" });
+	await q.reload();
+	await button("続きから読む").tap();
+	await expect(pos).toContainText(`${n} / 2000`);
+	await expect(slider).toBeHidden();
+	await expect(q.locator("#book .story").nth(n - 1)).toBeInViewport();
+	await pos.tap();
+	await button("末尾へ").tap();
+	await expect(pos).toContainText("2000 / 2000");
+	const forward = q.locator("#book .chapter-link").last();
+	await expect(forward).toContainText("幕間");
+	await expect(forward).toBeInViewport({ ratio: 0.98 });
+	await pos.tap();
+	await expect(slider).toBeHidden();
+	await button("先頭へ").tap();
+	await expect(q.locator("#book .chapter-link").first()).toBeInViewport();
+	await paper.evaluate((el) => {
+		el.scrollTop = el.scrollHeight;
+	});
+	await expect(pos).toContainText("2000 / 2000");
+	await forward.tap();
+	await expect(location).toHaveText("幕間　1 / 1");
+	await expect(q.locator("#jump")).toBeHidden();
+	await expect(q.locator("#book .story")).toHaveCount(1);
+	expect(await mark()).toEqual({ chapter: 3, i: 2001, mode: "scroll" });
+	await q.locator("#book .chapter-link").first().tap();
+	await expect(pos).toContainText("1 / 2000");
+	await button("末尾へ").tap();
+	await button("ページ表示").tap();
+	await expect(location).toHaveText("長い章　2000 / 2000");
+	await expect(q.locator("#jump")).toBeHidden();
+	await q.locator("#next").tap();
+	await expect(location).toHaveText("幕間　1 / 1");
+	await expect(q.locator("#prev")).toHaveText("前の章へ");
+	await expect(q.locator("#next")).toContainText("次の章へ");
+	await expect(q.locator("#next small")).toHaveText("終章");
+	await q.locator("#prev").tap();
+	await expect(q.locator("#one .text")).toHaveText("2000番");
+	await q.locator("#next").tap();
+	await q.locator("#next").tap();
+	await expect(location).toHaveText("終章　1 / 1");
+	await button("スクロール表示").tap();
+	await q.locator(".end button").tap();
+	await expect(q.locator("#title")).toBeVisible();
+	await q.close();
 });
