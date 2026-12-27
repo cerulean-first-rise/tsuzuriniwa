@@ -132,6 +132,17 @@
 	};
 	get("prev").onclick = () => open(current - 1);
 	get("next").onclick = () => open(current + 1);
+	// A native click is cancelled by touch scrolling. Bind only the scroll
+	// originals: cloneNode used for the page does not copy these listeners.
+	if (both) {
+		blocks.forEach((block, i) => {
+			block.onclick = () => {
+				if (!active || mode !== "scroll") return;
+				mode = "page";
+				open(i);
+			};
+		});
+	}
 	get("switch").hidden = !both;
 	get("switch").onclick = () => {
 		mode = mode === "page" ? "scroll" : "page";

@@ -3343,6 +3343,7 @@ async function output(p: Page, format: string) {
 }
 test("AT-OUT02 閲覧専用HTML・静的ZIPの共通表示、しおり、分離、文字列の安全性", async ({
 	page: p,
+	browserName,
 }) => {
 	test.setTimeout(120000);
 	const { create, tap, fill, people, paste, face } = ui(p);
@@ -3516,6 +3517,56 @@ test("AT-OUT02 閲覧専用HTML・静的ZIPの共通表示、しおり、分離�
 	await expect(q.getByRole("button", { name: /空章/ })).toBeDisabled();
 	await btn("終章").click();
 	await expect(q.locator("#one .text")).toHaveText("夜明け。");
+	// AT-OUT06: use both real exports, including the empty chapter in between.
+	await q.setViewportSize({ width: 375, height: 690 });
+	for (const path of ["story.html", "index.html"]) {
+		await q.goto(`${url}books/test/${path}`);
+		await btn("最初から読む").tap();
+		await expect(q.locator("#one .text")).toHaveCSS(
+			"font-family",
+			/綴り庭ゴシック/,
+		);
+		await btn("スクロール表示").tap();
+		const paper = q.locator("#paper");
+		if (browserName === "chromium") {
+			const touch = await q.context().newCDPSession(q);
+			for (let i = 0; i < 7; i++)
+				await touch.send("Input.dispatchTouchEvent", {
+					type: i ? "touchMove" : "touchStart",
+					touchPoints: [{ x: 170, y: 500 - i * 35 }],
+				});
+			await touch.send("Input.dispatchTouchEvent", {
+				type: "touchEnd",
+				touchPoints: [],
+			});
+			await touch.detach();
+		} else {
+			await q.mouse.move(170, 500);
+			await q.mouse.wheel(0, 220);
+		}
+		await expect
+			.poll(() => paper.evaluate((el) => el.scrollTop))
+			.toBeGreaterThan(30);
+		await expect(q.locator("#book")).toBeVisible();
+		await q.locator("#book .portrait img").first().tap();
+		await expect(q.locator("#one rt")).toHaveText("ひかり");
+		await btn("スクロール表示").tap();
+		await q.locator("#book section").last().locator("h2").tap();
+		await expect(q.locator("#book")).toBeVisible();
+		await q.locator("#book .text").last().tap();
+		await expect(q.locator("#location")).toContainText("終章　3 / 3");
+		await expect(q.locator("#one .text")).toHaveText("夜明け。");
+		await q.reload();
+		await btn("続きから読む").tap();
+		await expect(q.locator("#one .text")).toHaveText("夜明け。");
+		await btn("前へ").tap();
+		await btn("スクロール表示").tap();
+		await expect(q.locator("#book .story").nth(1)).toBeInViewport();
+		await expect(q.locator("#location")).toContainText("2 / 3");
+		await q.locator("#book .story").nth(1).tap();
+		await expect(q.locator("#one .text")).toContainText("</script>");
+	}
+
 	expect(unexpected).toEqual([]);
 	await q.close();
 });
@@ -3535,6 +3586,9 @@ test("AT-OUT03 閲覧方式の限定と初回表示、位置保存不可、出�
 	await paste(
 		Array.from({ length: 25 }, (_, n) => `「朝の庭${n}」`).join("\n"),
 	);
+	await p.locator("article .link").nth(1).click();
+	await tap("未設定");
+	await tap("編集を閉じる");
 	await tap("‹ 章一覧");
 	const q = await p.context().newPage();
 	const editions = new Set<string>();
@@ -3577,6 +3631,13 @@ test("AT-OUT03 閲覧方式の限定と初回表示、位置保存不可、出�
 			visible: mode === "both",
 		});
 		if (mode !== "page") {
+			await q.locator("#book .text").nth(1).tap();
+			if (mode === "both") {
+				await expect(q.locator("#one .text")).toHaveText("「朝の庭1」");
+				await q.locator("#switch").tap();
+				await expect(q.locator("#location")).toContainText("2 / 25");
+			}
+			await expect(q.locator("#book")).toBeVisible();
 			await q.locator("#paper").evaluate((el) => {
 				el.scrollTop = el.scrollHeight;
 			});
@@ -4186,6 +4247,20 @@ test("AT-OUT04 保存済みHTMLを隔離して開き、位置を復元。編集�
 	await again.frame.locator("#resume").click();
 	await expect(again.frame.locator("#location")).toContainText("2 / 3");
 	await expect(again.frame.locator("#book")).toBeVisible();
+	await again.frame.locator("#book .name").tap();
+	await expect(again.frame.locator("#one .name")).toHaveText("レオン");
+	await expect
+		.poll(() =>
+			again.q.evaluate(() =>
+				Object.entries(localStorage).some(
+					([k, v]) =>
+						k.startsWith("tsuzuri-preview:") &&
+						JSON.parse(v).i === 0 &&
+						JSON.parse(v).mode === "page",
+				),
+			),
+		)
+		.toBe(true);
 	await again.q.close();
 	await tap("‹ 章一覧");
 	await p.locator(".chapter-card .link").click();
