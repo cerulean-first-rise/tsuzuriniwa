@@ -4467,3 +4467,37 @@ test("AT-OUT07 章単位の描画、2000件の高速ジャンプと読書位置�
 	await expect(q.locator("#title")).toBeVisible();
 	await q.close();
 });
+
+test("AT-REL01 汎用MIMEのPNGを登録してZIPで復元できる", async ({ page: p }) => {
+	const { create, tap } = ui(p);
+	await p.goto(url);
+	await create();
+	await tap("人物・顔グラ管理");
+	await tap("元画像");
+	await tap("＋ 画像を追加");
+	await p.locator("input[type=file]").setInputFiles({
+		name: "dummy.png",
+		mimeType: "application/octet-stream",
+		buffer: Buffer.from(
+			await p.evaluate(
+				() => document.createElement("canvas").toDataURL().split(",")[1],
+			),
+			"base64",
+		),
+	});
+	await tap("1 × 1");
+	await tap("画像を登録");
+	await expect(p.getByText(/1件の画像を登録しました/)).toBeVisible();
+	await p.reload();
+	await p.getByText("バックアップ・復元", { exact: true }).click();
+	await tap("ZIPを作成");
+	await expect(p.getByRole("status")).toContainText("作成しました");
+	const [download] = await Promise.all([
+		p.waitForEvent("download"),
+		tap("ZIPを保存"),
+	]);
+	await p.getByLabel("復元するZIP").setInputFiles(await download.path());
+	await tap("新しい作品として復元");
+	await expect(p.getByRole("status")).toContainText("1作品を新しく追加");
+	await expect(p.locator("article")).toHaveCount(2);
+});

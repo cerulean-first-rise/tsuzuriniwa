@@ -1,3 +1,4 @@
+import { imageMimePattern } from "./capacity";
 import { originals as allImages } from "./domain";
 import { validateInspections, remapInspections } from "./checks";
 import { z } from "zod";
@@ -140,7 +141,7 @@ export const manifestSchema = z.strictObject({
 					z.strictObject({
 						id: key,
 						path: text,
-						mime: z.string().regex(/^(image\/[a-zA-Z0-9.+-]+)?$/),
+						mime: z.string().regex(imageMimePattern),
 					}),
 				),
 			}),

@@ -1,5 +1,12 @@
 import { originals as allImages } from "./domain";
-import { measure, blockBytes, limits, dataPath, imagePath } from "./capacity";
+import {
+	archiveMime,
+	measure,
+	blockBytes,
+	limits,
+	dataPath,
+	imagePath,
+} from "./capacity";
 import {
 	BlobReader,
 	BlobWriter,
@@ -97,8 +104,9 @@ export async function backup(key = "") {
 				);
 				const path = imagePath(w.id, meta.id);
 				append(path, new Uint8Array(asset.bytes));
-				entries.push({ id: meta.id, path, mime: asset.mime });
-				images.push({ asset, meta });
+				const mime = archiveMime(asset.mime);
+				entries.push({ id: meta.id, path, mime });
+				images.push({ asset: { ...asset, mime }, meta });
 			}
 			manifest.works.push({ id: w.id, path, assets: entries });
 		}
