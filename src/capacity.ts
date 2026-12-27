@@ -1,3 +1,4 @@
+import { originals as allImages } from "./domain";
 import type { Work, Block } from "./domain";
 
 export const MiB = 1024 * 1024;
@@ -13,6 +14,10 @@ export const limits = {
 export const dataPath = (id: string) => `works/${id}/data.json`;
 export const imagePath = (work: string, id: string) =>
 	`works/${work}/assets/${id}.bin`;
+// Decodable files may have a generic OS type. Use the ZIP's existing untyped form.
+export const imageMimePattern = /^(image\/[a-zA-Z0-9.+-]+)?$/;
+export const archiveMime = (mime: string) =>
+	imageMimePattern.test(mime) ? mime : "";
 const encoder = new TextEncoder();
 export const jsonBytes = (value: unknown) =>
 	encoder.encode(JSON.stringify(value)).length;
@@ -41,12 +46,12 @@ export function measure(
 	const assets = originals.map(({ id, mime }) => ({
 		id,
 		path: imagePath(w.id, id),
-		mime,
+		mime: archiveMime(mime),
 	}));
 	let largest = 0,
 		pixels = 0,
 		imageBytes = 0;
-	for (const image of w.images)
+	for (const image of allImages(w))
 		pixels = Math.max(pixels, image.width * image.height);
 	for (const a of originals) {
 		imageBytes += a.size;

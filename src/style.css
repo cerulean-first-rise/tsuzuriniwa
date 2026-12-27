@@ -1,3 +1,5 @@
+@import "./fonts.css";
+@import "./story.css";
 @import "./controls.css";
 small {
 	display: block;
@@ -21,14 +23,7 @@ nav b {
 
 	--line: #e1e2d8;
 	--serif: "Yu Mincho", "Hiragino Mincho ProN", serif;
-	--reading-size: 19px;
-	--reading-leading: 2;
-	--reading-tracking: normal;
-	--reading-inset: 4px;
-	--reading-space: 16px;
-	--reading-face: 68px;
-	--reading-gap: 12px;
-	--reading-face-height: 100px;
+
 }
 * {
 	box-sizing: border-box;
@@ -168,7 +163,6 @@ textarea:not([rows]) {
 }
 .row,
 nav,
-.story,
 .facebtn,
 .strip {
 	display: flex;
@@ -227,23 +221,10 @@ aside {
 	border-radius: 12px;
 	box-shadow: 0 8px 38px #18242130;
 }
-.story {
-	align-items: flex-start;
-	gap: var(--reading-gap);
-}
 .text {
 	white-space: pre-wrap;
 	line-height: var(--reading-leading);
 	font-family: var(--serif);
-}
-.name {
-	display: block;
-	color: var(--ink);
-	font: 600 15px system-ui;
-}
-.dots {
-	text-emphasis: filled dot;
-	-webkit-text-emphasis: filled dot;
 }
 .letters {
 	max-height: 32dvh;
@@ -258,49 +239,49 @@ aside {
 .marked {
 	text-decoration: underline dotted;
 }
-.portrait {
-	display: block;
-	width: var(--reading-face);
-	flex: none;
+.backdrop {position:absolute; inset:0;}
+.library-menu, .image-list {
+ display: grid;
+ gap: 8px;
+ margin-block: 14px;
 }
-.portrait canvas {
-	width: 100%;
-	height: auto;
-	max-height: var(--reading-face-height);
-	object-fit: contain;
-	border-radius: 9px;
-	display: block;
+.library-menu button {padding: 16px; min-height:60px}
+.image-row {
+ display:grid;
+ grid-template-columns:56px minmax(0,1fr) 8px;
+ align-items:center;
+ gap:10px;
+ text-align:left;
+ margin:0;
+ padding:8px 12px 8px 8px;
 }
+.image-row[aria-current=true] {border-color: var(--selection); box-shadow:inset 0 0 0 1px var(--selection)}
+.image-row canvas {width:56px;height:56px;object-fit:contain;border-radius:6px}
+.image-row small {margin:2px 0 0}
+.sheet-editor h2 {margin:0 0 6px}
+.sheet-editor details {margin:12px 0}
+.sheet-editor summary {margin:0}
 .grid {
-	border: none;
-	margin-inline: 0;
-	position: relative;
-	padding: 0;
-	width: 100%;
-	min-height: 0;
-	overflow: hidden;
+ display:grid;
+ align-items:stretch;
+ gap:4px;
+ margin: 12px 0;
 }
-.grid canvas {
-	display: block;
-	width: 100%;
+.grid button {
+ display:flex;
+ flex-direction:column;
+ align-items:center;
+ padding:4px 2px;
+ margin:0;
+ font-size:13px;
+ line-height:1.35;
 }
-.grid span,
-.grid i,
-.backdrop {
-	position: absolute;
-	inset: 0;
-}
-.grid span {
-	background-image:
-		linear-gradient(#fff 1px, transparent 1px),
-		linear-gradient(90deg, #fff 1px, transparent 1px);
-}
-.grid i {
-	box-shadow:
-		inset 0 0 0 3px var(--selection),
-		inset 0 0 0 5px white;
-	background: rgb(180 221 255 / 22%);
-}
+.grid canvas {width:100%;max-width:144px;aspect-ratio:1;object-fit:contain;border-radius:6px}
+.grid small {margin:2px 0 0;font-size:12px;font-weight:400;line-height:1.4}
+.grid [data-state="入力中"] {color:#844806;font-weight:700}
+.grid [data-state="登録済み"] {color:var(--action);font-weight:700}
+.cell-label {max-width:100%; margin-top:3px}
+
 .strip {
 	overflow-x: auto;
 	padding: 6px 0;
@@ -373,9 +354,6 @@ main:has(.reader) {
 }
 article {
 	scroll-margin-top: 125px;
-}
-.story > span:last-child {
-	flex: 1;
 }
 .editor-dock {
  position: sticky;
@@ -451,8 +429,7 @@ main:has(textarea:focus, input:not([type="range"]):focus) .ends {
 .tools button {
 	padding-inline: 6px;
 }
-.face-settings,
-.presets {
+.face-settings {
 	background: #f3f7f4;
 	border: 1px solid #ceded8;
 	border-radius: 14px;
@@ -463,22 +440,7 @@ main:has(textarea:focus, input:not([type="range"]):focus) .ends {
 	width: 100%;
 	justify-content: center;
 }
-.presets h3 {
-	margin: 0 0 8px;
-	font-size: 17px;
-}
-.cell-label {
-	position: absolute;
-	transform: translateY(-100%);
-	padding: 1px 3px;
-	font-size: 12px;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	background: #173134cc;
-	color: white;
-	pointer-events: none;
-}
+.person-form small {margin-bottom:14px}
 .category-manager {
 	margin: 8px 0 12px;
 }
@@ -631,9 +593,29 @@ main:has(textarea:focus, input:not([type="range"]):focus) .ends {
 	margin-top: 6px;
 }
 
+main[data-reading] {
+ --page-width: var(--reading-width);
+}
+.font-options {
+ display: grid;
+ grid-template-columns: 1fr 1fr;
+ gap: 6px;
+ margin-bottom: 12px;
+}
+.font-options legend {
+ font-size: 14px;
+ font-weight: 550;
+}
+.reading-example {
+ padding-top: 10px;
+ padding-inline: var(--reading-inset);
+ border-block: 1px solid var(--line);
+}
 /* All reading surfaces share the page's inline measure inside main. */
-html:has(.reading) {
-	scrollbar-gutter: stable;
+@media (pointer: fine) {
+ html:has(.reading) {
+  scrollbar-gutter: stable;
+ }
 }
 main:has(article[data-kind]) {
 	--card-edge: 6px;
@@ -660,28 +642,11 @@ article[data-kind] > button.link {
 	border: none;
 	margin: 0;
 }
-.reading {
-	padding-block: var(--reading-space);
-	text-align: left;
-	-webkit-text-size-adjust: 100%;
-	text-size-adjust: 100%;
-}
 .sheet > .reading {
 	padding-inline: var(--reading-inset);
 	scrollbar-width: none;
 	max-height: 20dvh;
 	overflow: auto;
-}
-.reading .text {
-	display: block;
-	font: 400 var(--reading-size) / var(--reading-leading) var(--serif);
-	letter-spacing: var(--reading-tracking);
-	word-spacing: normal;
-	line-break: auto;
-	word-break: normal;
-	overflow-wrap: anywhere;
-	white-space: pre-wrap;
-	text-align: left;
 }
 /* Reserve space for the editor frame outside the shared text measure. */
 article.card[data-kind].selected {
@@ -760,7 +725,7 @@ button.image-delete {
 .chapter-menu summary {font-size:14px}
 .chapter-menu[open] summary {margin-bottom:6px}
 
-.chapter-card button.chapter-grip {
+:is(.chapter-card, .order-row) button.chapter-grip {
  display: grid;
  place-items: center;
  margin: 0;
@@ -776,7 +741,7 @@ button.image-delete {
  width:48px;
  padding:0;
 }
-.chapter-card .chapter-grip:disabled {
+:is(.chapter-card, .order-row) .chapter-grip:disabled {
  color: #b0b8b9;
  cursor: default;
  touch-action: pan-y;
@@ -787,14 +752,14 @@ button.image-delete {
  height: 24px;
  background: radial-gradient(circle, currentColor 2px, transparent 2.3px) 0 0 / 8px 8px;
 }
-.chapter-card.dragging {
+:is(.chapter-card, .order-row).dragging {
  outline:3px solid var(--selection);
  background:var(--chosen);
 }
-.chapter-card[data-insert="before"] {
+:is(.chapter-card, .order-row)[data-insert="before"] {
  box-shadow:0 -5px var(--selection);
 }
-.chapter-card[data-insert="after"] {
+:is(.chapter-card, .order-row)[data-insert="after"] {
  box-shadow:0 5px var(--selection);
 }
 .chapter-drop {
@@ -893,3 +858,37 @@ aside.chapter-alert {
  width: 100%;
  margin: 0 auto;
 }
+
+.person-heading, .person-row {
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:12px;
+}
+.person-heading h2 {margin:0}
+.order-row {
+ display:grid;
+ grid-template-columns:48px minmax(0,1fr);
+ align-items:center;
+ border-radius:10px;
+}
+.category-manager .order-row {border-top:1px solid var(--line);font-size:15px}
+.face-list .order-row > button[aria-pressed] {
+ display:flex;
+ align-items:center;
+ gap:10px;
+ margin:0;
+ padding:6px 18px 6px 8px;
+ text-align:left;
+}
+.face-list .portrait {width:48px}
+.face-list, .person-list {display:grid;gap:4px;margin-top:8px}
+.person-row {
+ width:100%;
+ margin:0;
+ text-align:left;
+ padding:6px 14px 6px 10px;
+}
+.person-row strong {font-size:16px}
+.person-row .book-arrow {flex:none}
+.person-form .row {margin-top:16px}

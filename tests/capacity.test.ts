@@ -56,7 +56,7 @@ it("AT-SIZE01 v2の正本を維持し、初回だけ本文と画像を読み、�
 	await old.table("assets").add(a);
 	old.close();
 	await db.open();
-	expect(db.verno).toBe(3);
+	expect(db.verno).toBe(4);
 	const start = (await capacities([w])).get(w.id);
 	expect(start).toMatchObject({
 		imageBytes: 123,

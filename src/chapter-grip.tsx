@@ -15,22 +15,50 @@ export function ChapterGrip({
 	index: number;
 	locked: boolean;
 }) {
+	const chapters = s.work.chapters;
+	return (
+		<DragGrip
+			items={chapters}
+			label="章"
+			index={index}
+			locked={locked || s.busy}
+			move={(to) => {
+				if (s.work.chapters === chapters)
+					void s.run(() => s.reorder(chapters[index].id, to));
+			}}
+		/>
+	);
+}
+export function DragGrip({
+	index,
+	items,
+	locked,
+	label,
+	move: commit,
+}: {
+	index: number;
+	items: readonly { name: string }[];
+	locked: boolean;
+	label: string;
+	move: (to: number) => void;
+}) {
 	const cancel = useRef<() => void>(() => {});
 	const [target, setTarget] = useState<number>();
-	const chapters = s.work.chapters;
-	const chapter = chapters[index];
 	useEffect(() => {
-		if (locked || s.work.chapters !== chapters) cancel.current();
+		if (locked || items.length < 2) cancel.current();
 		return () => cancel.current();
-	}, [s, chapters, locked]);
+	}, [items, locked]);
 	function start(event: StartEvent<HTMLButtonElement>) {
-		if (!event.isPrimary || event.button !== 0 || s.busy) return;
+		if (!event.isPrimary || event.button !== 0 || locked) return;
 		const grip = event.currentTarget;
-		const source = grip.closest<HTMLElement>(".chapter-card");
+		const source = grip.closest<HTMLElement>(".chapter-card, .order-row");
 		if (!source?.parentElement) return;
 		const others = Array.from(
-			source.parentElement.querySelectorAll<HTMLElement>(".chapter-card"),
+			source.parentElement.querySelectorAll<HTMLElement>(
+				".chapter-card, .order-row",
+			),
 		).filter((c) => c !== source);
+		if (!others.length) return;
 		const { pointerId, clientY: startY } = event;
 		grip.setPointerCapture(pointerId);
 		let y = startY,
@@ -39,12 +67,16 @@ export function ChapterGrip({
 			active = false;
 		let marker: HTMLElement | undefined;
 		function update() {
-			// Count cards above the pointer with the dragged chapter omitted.
-			const below = others.findIndex((card) => {
-				const rect = card.getBoundingClientRect();
-				return y < rect.top + rect.height / 2;
-			});
-			to = below < 0 ? others.length : below;
+			// Count cards above the pointer with the dragged item omitted.
+			let low = 0;
+			let high = others.length;
+			while (low < high) {
+				const middle = (low + high) >>> 1;
+				const rect = others[middle].getBoundingClientRect();
+				if (y < rect.top + rect.height / 2) high = middle;
+				else low = middle + 1;
+			}
+			to = low;
 			if (marker) delete marker.dataset.insert;
 			marker = others[to] ?? others[to - 1];
 			marker.dataset.insert = others[to] ? "before" : "after";
@@ -101,8 +133,7 @@ export function ChapterGrip({
 				update();
 			}
 			stop();
-			if (active && to !== index && s.work.chapters === chapters)
-				void s.run(() => s.reorder(chapter.id, to));
+			if (active && to !== index) commit(to);
 		}
 		cancel.current = stop;
 		grip.addEventListener("pointermove", move);
@@ -118,12 +149,19 @@ export function ChapterGrip({
 			<button
 				type="button"
 				className="chapter-grip"
-				aria-label="章を並べ替え"
-				disabled={locked || chapters.length < 2}
+				aria-label={`${label}を並べ替え`}
+				onKeyDown={(e) => {
+					if (label === "章" || !["ArrowUp", "ArrowDown"].includes(e.key))
+						return;
+					e.preventDefault();
+					const to = index + (e.key === "ArrowUp" ? -1 : 1);
+					if (items[to] && !locked) commit(to);
+				}}
+				disabled={locked || items.length < 2}
 				onPointerDown={start}
 				onContextMenu={(e) => e.preventDefault()}
 				onClick={(e) => {
-					if (e.detail === 0) {
+					if (label === "章" && e.detail === 0) {
 						const menu =
 							e.currentTarget.parentElement?.querySelector("details");
 						if (menu) menu.open = true;
@@ -132,7 +170,7 @@ export function ChapterGrip({
 			/>
 			{target !== undefined && (
 				<div className="chapter-drop">
-					移動先 {target + 1} / {chapters.length}　「{chapter.name}」
+					移動先 {target + 1} / {items.length}　「{items[index].name}」
 				</div>
 			)}
 		</>

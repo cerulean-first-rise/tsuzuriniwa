@@ -1,4 +1,12 @@
-import { measure, blockBytes, limits, dataPath, imagePath } from "./capacity";
+import { originals as allImages } from "./domain";
+import {
+	archiveMime,
+	measure,
+	blockBytes,
+	limits,
+	dataPath,
+	imagePath,
+} from "./capacity";
 import {
 	BlobReader,
 	BlobWriter,
@@ -75,14 +83,20 @@ export async function backup(key = "") {
 				},
 				keys,
 			);
-			if (w.checks) manifest.formatVersion = version;
+			if (w.faces.some((f) => f.secondary)) manifest.formatVersion = version;
+			else if ((w.publication || w.cover) && manifest.formatVersion < 4)
+				manifest.formatVersion = 4;
+			else if (w.reading && manifest.formatVersion < 3)
+				manifest.formatVersion = 3;
+			else if (w.checks && manifest.formatVersion === 1)
+				manifest.formatVersion = 2;
 			const bytes = encode(payload);
 			jsonSize += bytes.length;
 			ensure(bytes.length <= limits.json && jsonSize <= limits.combined, large);
 			const path = dataPath(w.id);
 			append(path, bytes);
 			const entries = [];
-			for (const meta of w.images) {
+			for (const meta of allImages(w)) {
 				const asset = await assets.get(meta.id);
 				ensure(
 					asset?.workId === w.id && asset.bytes instanceof ArrayBuffer,
@@ -90,8 +104,9 @@ export async function backup(key = "") {
 				);
 				const path = imagePath(w.id, meta.id);
 				append(path, new Uint8Array(asset.bytes));
-				entries.push({ id: meta.id, path, mime: asset.mime });
-				images.push({ asset, meta });
+				const mime = archiveMime(asset.mime);
+				entries.push({ id: meta.id, path, mime });
+				images.push({ asset: { ...asset, mime }, meta });
 			}
 			manifest.works.push({ id: w.id, path, assets: entries });
 		}
@@ -179,7 +194,11 @@ async function unpack(file: Blob) {
 		const raw = await json("manifest.json", limits.index);
 		ensure(typeof raw?.formatVersion === "number", invalid);
 		ensure(
-			raw.formatVersion === 1 || raw.formatVersion === version,
+			raw.formatVersion === 1 ||
+				raw.formatVersion === 2 ||
+				raw.formatVersion === 3 ||
+				raw.formatVersion === 4 ||
+				raw.formatVersion === version,
 			unsupported,
 		);
 		const parsed = manifestSchema.safeParse(raw);
@@ -191,13 +210,19 @@ async function unpack(file: Blob) {
 			ensure(item.path === dataPath(item.id), invalid);
 			const payload = checked(await json(item.path, limits.json), keys);
 			const w = payload.work;
-			ensure(raw.formatVersion === version || !w.checks, invalid);
 			ensure(
-				w.id === item.id && item.assets.length === w.images.length,
+				raw.formatVersion === version || !w.faces.some((f) => f.secondary),
+				invalid,
+			);
+			ensure(raw.formatVersion >= 2 || !w.checks, invalid);
+			ensure(raw.formatVersion >= 3 || !w.reading, invalid);
+			ensure(raw.formatVersion >= 4 || (!w.cover && !w.publication), invalid);
+			ensure(
+				w.id === item.id && item.assets.length === allImages(w).length,
 				invalid,
 			);
 			const loaded: Asset[] = [];
-			for (const [i, meta] of w.images.entries()) {
+			for (const [i, meta] of allImages(w).entries()) {
 				const a = item.assets[i];
 				ensure(a.id === meta.id && a.path === imagePath(w.id, a.id), invalid);
 				const bytes = await take(a.path, limits.image);
@@ -243,7 +268,7 @@ export async function restore(file: Blob) {
 				work,
 				blocks.length,
 				blockBytes(blocks),
-				work.images.map((image) => {
+				allImages(work).map((image) => {
 					const info = originals.get(image.id);
 					ensure(info);
 					return info;

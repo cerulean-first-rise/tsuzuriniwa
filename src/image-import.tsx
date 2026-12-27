@@ -1,9 +1,9 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useLayoutEffect } from "react";
 import { id, region, type ImageInfo } from "./domain";
 import type { Session } from "./store";
 
 type PendingImage = { key: string; file: File };
-async function describeImage(
+export async function describeImage(
 	{ key, file }: PendingImage,
 	workId: string,
 	cols: number,
@@ -36,17 +36,30 @@ async function describeImage(
 export function ImageImport({
 	s,
 	onSaved,
+	pendingChanged,
+	active,
 }: {
 	s: Session;
 	onSaved: (first: string) => void;
+	pendingChanged: (dirty: boolean) => void;
+	active: boolean;
 }) {
 	const input = useRef<HTMLInputElement>(null);
 	const [files, setFiles] = useState<PendingImage[]>([]);
+	const [custom, customize] = useState(false);
+	useLayoutEffect(
+		() => pendingChanged(files.length > 0),
+		[files, pendingChanged],
+	);
 	const [cols, columns] = useState("4"),
 		[rows, lines] = useState("2");
 	const [progress, setProgress] = useState(0);
 	const [result, setResult] = useState<{ saved: number; errors: string[] }>();
+	useLayoutEffect(() => {
+		if (!active && !files.length) setResult(undefined);
+	}, [active, files]);
 	function clear() {
+		onSaved("");
 		if (input.current) input.current.value = "";
 		setFiles([]);
 		setResult(undefined);
@@ -92,13 +105,13 @@ export function ImageImport({
 			setFiles(failed);
 			setResult({ saved, errors });
 			setProgress(0);
-			if (first) onSaved(first);
+			onSaved(first);
 		});
 	}
 	const retry = !!result?.errors.length;
 	return (
 		<section aria-label="元画像の登録">
-			<h3>元画像</h3>
+			<h1>画像を追加</h1>
 			<small>
 				複数選択できます。登録前に追加で選んだ画像も、同じ列数・行数で登録します。
 			</small>
@@ -114,6 +127,7 @@ export function ImageImport({
 						file,
 					}));
 					if (!picked.length) return;
+					onSaved("");
 					setFiles((prev) => [...prev, ...picked]);
 					setResult(undefined);
 				}}
@@ -139,9 +153,10 @@ export function ImageImport({
 			)}
 			<div>
 				<button
-					aria-pressed={cols === "1" && rows === "1"}
+					aria-pressed={!custom && cols === "1" && rows === "1"}
 					type="button"
 					onClick={() => {
+						customize(false);
 						columns("1");
 						lines("1");
 					}}
@@ -149,33 +164,43 @@ export function ImageImport({
 					1 × 1
 				</button>
 				<button
-					aria-pressed={cols === "4" && rows === "2"}
+					aria-pressed={!custom && cols === "4" && rows === "2"}
 					type="button"
 					onClick={() => {
+						customize(false);
 						columns("4");
 						lines("2");
 					}}
 				>
 					4 × 2
 				</button>
-				<div className="row">
-					<label>
-						列
-						<input
-							type="number"
-							value={cols}
-							onChange={(e) => columns(e.target.value)}
-						/>
-					</label>
-					<label>
-						行
-						<input
-							type="number"
-							value={rows}
-							onChange={(e) => lines(e.target.value)}
-						/>
-					</label>
-				</div>
+				<button
+					type="button"
+					aria-pressed={custom}
+					onClick={() => customize(true)}
+				>
+					その他
+				</button>
+				{custom && (
+					<div className="row">
+						<label>
+							列
+							<input
+								type="number"
+								value={cols}
+								onChange={(e) => columns(e.target.value)}
+							/>
+						</label>
+						<label>
+							行
+							<input
+								type="number"
+								value={rows}
+								onChange={(e) => lines(e.target.value)}
+							/>
+						</label>
+					</div>
+				)}
 			</div>
 			<button
 				className="primary"

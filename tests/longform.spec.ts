@@ -88,6 +88,8 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 		if (title === "別作品") await tap("‹ 作品棚");
 	}
 	await tap("人物・顔グラ管理");
+	await tap("元画像");
+	await tap("＋ 画像を追加");
 	await p.getByLabel("画像ファイル").evaluate((el) => {
 		const data = new DataTransfer(),
 			c = document.createElement("canvas");
@@ -110,6 +112,23 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 		await tap("画像を登録");
 		await p.getByText(/300件の画像を登録しました/).waitFor({ timeout: 180000 });
 	});
+	const listStats = await measure("imageList300", async () => {
+		await tap("‹ 元画像");
+		await expect(p.locator(".image-row")).toHaveCount(300);
+		await expect(p.locator(".image-row canvas").first()).toHaveJSProperty(
+			"width",
+			128,
+		);
+	});
+	expect(listStats.reads).toBeGreaterThan(0);
+	expect(listStats.reads).toBeLessThan(30);
+	const searchStats = await measure("imageSearch300", async () => {
+		await p.getByLabel("ファイル名検索").fill("顔299.");
+		await expect(p.locator(".image-row")).toHaveCount(1);
+		await expect(p.locator(".image-row canvas")).toHaveJSProperty("width", 128);
+	});
+	expect(searchStats.reads).toBeLessThan(20);
+	await tap("‹ 管理メニュー");
 	await tap("‹ 章一覧");
 	await tap("‹ 作品棚");
 	await p.locator(".book").first().waitFor();
@@ -195,6 +214,49 @@ test("AT-PERF01 合成長編の編集・閲覧・ZIP往復", async ({
 		await p.locator(".book .link").filter({ hasText: "合成長編" }).click();
 		await p.getByRole("heading", { name: "章一覧" }).waitFor();
 	});
+	await tap("作品出力");
+	for (const format of ["html", "zip"]) {
+		await p.getByLabel("出力形式").selectOption(format);
+		await measure(`publish-${format}`, async () => {
+			if (format === "html")
+				await p.getByRole("button", { name: /^HTMLを再?生成する$/ }).click();
+			else await tap("作品を出力");
+			await expect(
+				p.getByText(format === "html" ? /^生成済み$/ : /出力完了/),
+			).toBeVisible({ timeout: 180000 });
+		});
+		const [file] = await Promise.all([
+			p.waitForEvent("download"),
+			tap(format === "html" ? "HTMLをダウンロード" : "ファイルを保存"),
+		]);
+		let bytes = 0;
+		for await (const chunk of await file.createReadStream())
+			bytes += chunk.length;
+		console.log("EXPORT", browserName, format, bytes);
+		expect(bytes).toBeGreaterThan(1000000);
+		if (format === "html") {
+			await measure("open-html-and-next-chapter", async () => {
+				const [tab] = await Promise.all([
+					p.context().waitForEvent("page"),
+					tap("出力作品を開く ↗"),
+				]);
+				const frame = tab.frameLocator("iframe");
+				await frame.locator("#title [data-start]").click({ timeout: 60000 });
+				await expect(frame.locator("#one .text")).toBeVisible();
+				await frame.locator("#switch").tap();
+				await expect(frame.locator("#book section")).toHaveCount(1);
+				await expect(frame.locator(".story")).toHaveCount(500);
+				await frame.getByRole("button", { name: "末尾へ" }).tap();
+				await expect(frame.locator(".nav-position")).toContainText("500 / 500");
+				await frame.locator(".chapter-link").last().tap();
+				await expect(frame.locator("#location")).toHaveText("章1");
+				await expect(frame.locator(".story")).toHaveCount(500);
+				await expect(frame.locator(".nav-position")).toContainText("1 / 500");
+				await tab.close();
+			});
+		}
+	}
+	await tap("‹ 章一覧");
 	await measure("blocks", async () => {
 		await p.getByText("章0", { exact: true }).click();
 		await expect(p.locator("article")).toHaveCount(500, { timeout: 60000 });

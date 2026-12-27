@@ -1,6 +1,16 @@
+import { imageMimePattern } from "./capacity";
+import { originals as allImages } from "./domain";
 import { validateInspections, remapInspections } from "./checks";
 import { z } from "zod";
-import { ensure, id, validate, type Block, type Work } from "./domain";
+import {
+	minSize,
+	maxSize,
+	ensure,
+	id,
+	validate,
+	type Block,
+	type Work,
+} from "./domain";
 
 const key = z.string().regex(/^[a-f0-9]{32}$/);
 const text = z.string();
@@ -34,7 +44,29 @@ const inspection = z.strictObject({
 		)
 		.min(1),
 });
+const image = z.strictObject({
+	...entry,
+	width: index,
+	height: index,
+	cols: index,
+	rows: index,
+});
 const work = z.strictObject({
+	publication: z
+		.strictObject({
+			title: text,
+			author: text,
+			mode: z.enum(["page", "scroll", "both"]),
+			initial: z.enum(["page", "scroll"]),
+		})
+		.optional(),
+	cover: image.optional(),
+	reading: z
+		.strictObject({
+			font: z.enum(["mincho", "gothic"]),
+			size: z.int().min(minSize).max(maxSize),
+		})
+		.optional(),
 	checks: z.array(inspection).optional(),
 	id: key,
 	title: text,
@@ -54,19 +86,12 @@ const work = z.strictObject({
 			category,
 		}),
 	),
-	images: z.array(
-		z.strictObject({
-			...entry,
-			width: index,
-			height: index,
-			cols: index,
-			rows: index,
-		}),
-	),
+	images: z.array(image),
 	faces: z.array(
 		z.strictObject({
 			...entry,
 			person: key,
+			secondary: z.literal(true).optional(),
 			image: key,
 			category,
 			rect: z.strictObject({ x: index, y: index, w: index, h: index }),
@@ -97,9 +122,15 @@ const block = z.strictObject({
 });
 const data = z.strictObject({ work, blocks: z.array(block) });
 export type Payload = { work: Work; blocks: Block[] };
-export const version = 2;
+export const version = 5;
 export const manifestSchema = z.strictObject({
-	formatVersion: z.union([z.literal(1), z.literal(version)]),
+	formatVersion: z.union([
+		z.literal(1),
+		z.literal(2),
+		z.literal(3),
+		z.literal(4),
+		z.literal(version),
+	]),
 	exportedAt: z.iso.datetime(),
 	works: z
 		.array(
@@ -110,7 +141,7 @@ export const manifestSchema = z.strictObject({
 					z.strictObject({
 						id: key,
 						path: text,
-						mime: z.string().regex(/^(image\/[a-zA-Z0-9.+-]+)?$/),
+						mime: z.string().regex(imageMimePattern),
 					}),
 				),
 			}),
@@ -129,7 +160,7 @@ export function checked(value: unknown, keys: Set<string>): Payload {
 		...w.chapters,
 		...w.categories,
 		...w.people,
-		...w.images,
+		...allImages(w),
 		...w.faces,
 		...w.presets,
 		...blocks,
@@ -167,7 +198,7 @@ export function reissue({ work: w, blocks }: Payload) {
 		...w.chapters,
 		...w.categories,
 		...w.people,
-		...w.images,
+		...allImages(w),
 		...w.faces,
 		...w.presets,
 		...blocks,

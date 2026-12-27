@@ -1,6 +1,8 @@
 import {
 	type PointerEvent as ReactPointerEvent,
 	useEffectEvent,
+	useImperativeHandle,
+	type Ref,
 	useEffect,
 	useRef,
 	useState,
@@ -8,7 +10,14 @@ import {
 import type { Block } from "./domain";
 
 // Only the viewport changes. No session, selection or persistence callbacks.
-export function BlockNav({ blocks }: { blocks: Block[] }) {
+export type BlockNavHandle = { mark: (position: number) => void };
+export function BlockNav({
+	blocks,
+	ref,
+}: {
+	blocks: Block[];
+	ref: Ref<BlockNavHandle>;
+}) {
 	const count = blocks.length;
 	const [visible, show] = useState(false);
 	const [open, expand] = useState(false);
@@ -110,6 +119,12 @@ export function BlockNav({ blocks }: { blocks: Block[] }) {
 			window.removeEventListener("scroll", schedule);
 		};
 	}, [count]);
+	// An explicit destination stays current until the next vertical scroll.
+	function mark(n: number) {
+		anchor.current = scrollY;
+		display(n);
+	}
+	useImperativeHandle(ref, () => ({ mark }));
 	function go(n: number) {
 		const card = document.getElementById(blocks[n - 1]?.id);
 		if (!card) return;
@@ -120,8 +135,7 @@ export function BlockNav({ blocks }: { blocks: Block[] }) {
 					? document.documentElement.scrollHeight
 					: scrollY + card.getBoundingClientRect().top - innerHeight * 0.4;
 		window.scrollTo(0, y);
-		anchor.current = scrollY;
-		display(n);
+		mark(n);
 	}
 	if (!visible) return null;
 	const value = Math.min(position, count);

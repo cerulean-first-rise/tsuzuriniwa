@@ -11,7 +11,19 @@ import {
 import { backup, restore } from "../src/backup";
 import { copyWork } from "../src/copy-work";
 import { assets, works, rows, sizes, openWork } from "../src/store";
-import { create, id, blank, ensure, merge, split } from "../src/domain";
+import {
+	create,
+	id,
+	blank,
+	ensure,
+	merge,
+	split,
+	moveVisible,
+	moveFaces,
+	registeredSlots,
+	registerLayout,
+	type Work,
+} from "../src/domain";
 
 afterEach(async () => {
 	vi.restoreAllMocks();
@@ -206,7 +218,7 @@ it.each(["未対応版", "パス", "不正参照", "型", "重複ID", "画像欠
 				rows: 1,
 			});
 		await add("manifest.json", {
-			formatVersion: reason === "未対応版" ? 3 : 1,
+			formatVersion: reason === "未対応版" ? 6 : 1,
 			exportedAt: new Date().toISOString(),
 			works: [a, b].map((w) => ({
 				id: w.id,
@@ -748,4 +760,226 @@ it("AT-FINAL04 現行エクスポータに依存しない固定の旧形式v1を
 	expect(s.current.id).not.toBe(block);
 	expect(s.work.show).toBe(false);
 	expect(status(lookup(w, s.chapter, checker.type))).toBe("未実行");
+});
+
+it("AT-TYPE02 作品別と一括ZIP v3、両コピー、旧版読み込み、設定と検査の独立性", async () => {
+	const { s, accept } = await checkedChapter();
+	await accept();
+	const original = structuredClone(s.all);
+	const previous = await backup(s.work.id);
+	const reading = { font: "gothic", size: 26 } as const;
+	await s.write({ ...s.work, reading });
+	expect(s.all).toEqual(original);
+	expect(await sizes.get(s.work.id)).toEqual(await recalculate(s.work.id));
+	const single = await backup(s.work.id);
+	expect(new TextDecoder().decode(await single.arrayBuffer())).toContain(
+		'"formatVersion":3',
+	);
+	const [old] = await restore(previous);
+	expect(old.reading).toBeUndefined();
+	expect(status(old.checks?.[0])).toBe("完了");
+	const all = await restore(await backup());
+	expect(all.filter((w) => w.reading)).toHaveLength(1);
+	const copy = await copyWork(s.work.id, "全て", false);
+	for (const w of [
+		copy,
+		...(await restore(single)),
+		...all.filter((w) => w.reading),
+	]) {
+		expect(w.reading).toEqual(reading);
+		expect(status(w.checks?.[0])).toBe("完了");
+		const next = await openWork(w.id, () => {});
+		expect(next.all.map((b) => [b.rawText, b.dialogue?.name])).toEqual(
+			original.map((b) => [b.rawText, b.dialogue?.name]),
+		);
+		await next.write({ ...w, reading: { font: "mincho", size: 14 } });
+	}
+	const sequel = await copyWork(s.work.id, "続巻", true);
+	expect(sequel.reading).toEqual(reading);
+	expect(sequel.checks).toBeUndefined();
+	expect((await works.get(s.work.id))?.reading).toEqual(reading);
+	expect((await openWork(s.work.id, () => {})).all).toEqual(original);
+});
+
+it.each([
+	[3, "mincho", 13],
+	[3, "gothic", 27],
+	[3, "gothic", 19.5],
+	[3, "unknown", 19],
+	[2, "mincho", 19],
+	[1, "gothic", 14],
+] as const)(
+	"AT-TYPE04 不正な本文設定 v%s/%s/%s を復元しない",
+	async (formatVersion, font, size) => {
+		const w = create("合成作品");
+		const writer = new ZipWriter(new BlobWriter(), {
+			level: 0,
+			useWebWorkers: false,
+		});
+		const add = (name: string, value: unknown) =>
+			writer.add(
+				name,
+				new Uint8ArrayReader(new TextEncoder().encode(JSON.stringify(value))),
+			);
+		const path = `works/${w.id}/data.json`;
+		await add("manifest.json", {
+			formatVersion,
+			exportedAt: new Date().toISOString(),
+			works: [{ id: w.id, path, assets: [] }],
+		});
+		await add(path, { work: { ...w, reading: { font, size } }, blocks: [] });
+		await expect(restore(await writer.close())).rejects.toThrow("破損");
+		expect(await snapshot()).toEqual([[], [], []]);
+	},
+);
+
+it("AT-OUT01 公開設定とタイトル画像をv4・両コピーで独立させ、変更・失敗・解除・削除を容量と同期", async () => {
+	const { w } = await fixture();
+	const s = await openWork(w.id, () => {});
+	const publication = {
+		title: "公開名",
+		author: "ミリア",
+		mode: "both",
+		initial: "scroll",
+	} as const;
+	await s.write({ ...s.work, publication });
+	const cover = { ...w.images[0], id: id(), cols: 1 };
+	const file = new Blob(["title"], { type: "image/png" });
+	await s.setCover(cover, file);
+	expect((await sizes.get(w.id))?.imageBytes).toBe(8);
+	expect(await sizes.get(w.id)).toEqual(await recalculate(w.id));
+	const single = await backup(w.id);
+	expect(new TextDecoder().decode(await single.arrayBuffer())).toContain(
+		'"formatVersion":4',
+	);
+	const both = await backup();
+	const copies = [
+		await copyWork(w.id, "全", false),
+		await copyWork(w.id, "素材", true),
+		...(await restore(single)),
+		...(await restore(both)).filter((x) => x.cover),
+	];
+	expect(copies).toHaveLength(4);
+	for (const c of copies) {
+		expect(c.publication).toEqual(publication);
+		expect(c.cover?.id).not.toBe(cover.id);
+		expect(c.cover?.workId).toBe(c.id);
+		expect(c.images).toHaveLength(1);
+		expect(await sizes.get(c.id)).toEqual(await recalculate(c.id));
+		const next = await openWork(c.id, () => {});
+		await removeWork(c, next.all.length);
+		expect(await assets.where("workId").equals(c.id).count()).toBe(0);
+	}
+	const before = await snapshot();
+	await expect(
+		s.setCover({ ...cover, id: w.images[0].id }, file),
+	).rejects.toThrow();
+	expect(await snapshot()).toEqual(before);
+	const replace = { ...cover, id: id() };
+	await s.setCover(replace, file);
+	expect(await assets.get(cover.id)).toBeUndefined();
+	await s.setCover();
+	expect((await sizes.get(w.id))?.imageBytes).toBe(3);
+	expect(await assets.get(replace.id)).toBeUndefined();
+	expect(s.work.images).toEqual(w.images);
+});
+
+it("AT-F20 絞り込み並べ替え、同一マスの代表と全コピー・素材コピー・ZIPの互換性", async () => {
+	const { w, b } = await fixture();
+	const p = w.people[0],
+		f = w.faces[0];
+	const other = { ...p, id: id(), name: "レオン", category: "" };
+	const third = { ...p, id: id(), name: "ミリア" };
+	w.people.push(other, third);
+	const [pc, fc] = w.categories;
+	w.categories.push(
+		{ ...pc, id: id(), name: "旅人" },
+		{ ...fc, id: id(), name: "哀" },
+	);
+	const newer = { ...f, id: id(), name: "微笑" };
+	w.faces.push(
+		{ ...f, id: id(), person: other.id },
+		{ ...f, id: id(), name: "涙", category: "", rect: { ...f.rect, x: 0 } },
+		newer,
+	);
+	await works.put(w);
+	const legacy = await backup(w.id);
+	const s = await openWork(w.id, () => {});
+	const before = structuredClone(s.work);
+	const slots = registeredSlots(w, w.images[0], p.id);
+	expect(slots.get(1)?.name).toBe("微笑");
+	const people = moveVisible(w.people, [p, third], 1, 0);
+	const categories = moveVisible(
+		w.categories,
+		w.categories.filter((x) => x.type === "表情"),
+		0,
+		1,
+	);
+	const faces = moveFaces(w, [f, newer], 0, 1);
+	expect(w).toEqual(before);
+	expect(people.map((x) => x.id)).toEqual([third.id, other.id, p.id]);
+	expect(faces.map((x) => x.id)).toEqual([
+		newer.id,
+		w.faces[1].id,
+		w.faces[2].id,
+		f.id,
+	]);
+	expect(categories.map((x) => x.name)).toEqual(["主役", "哀", "旅人", "喜"]);
+	await s.write({ ...w, people, faces, categories });
+	expect(s.all).toEqual([b]);
+	expect(s.work.presets).toEqual(w.presets);
+	expect(registeredSlots(s.work, w.images[0], p.id)).toEqual(slots);
+	expect(await sizes.get(w.id)).toEqual(await recalculate(w.id));
+	const single = await backup(w.id);
+	expect(new TextDecoder().decode(await single.arrayBuffer())).toContain(
+		'"formatVersion":5',
+	);
+	const all = await backup();
+	const names = (items: { name: string }[]) => items.map((x) => x.name);
+	function check(work: Work) {
+		expect(names(work.people)).toEqual(names(people));
+		expect(names(work.faces)).toEqual(names(faces));
+		expect(names(work.categories)).toEqual(names(categories));
+		expect(work.faces[0].person).toBe(work.people[2].id);
+		expect(work.faces[0].category).toBe(work.categories[3].id);
+		expect(work.faces[1].person).toBe(work.people[1].id);
+		expect(work.faces[3].rect).toEqual(f.rect);
+		expect(work.presets[0].slots[0].category).toBe(work.categories[3].id);
+		expect(
+			registeredSlots(work, work.images[0], work.people[2].id).get(1)?.name,
+		).toBe("微笑");
+	}
+	check((await openWork(w.id, () => {})).work);
+	const copies = [
+		await copyWork(w.id, "全", false),
+		await copyWork(w.id, "素材", true),
+		...(await restore(single)),
+		...(await restore(all)).filter((x) => x.faces.length),
+	];
+	expect(copies).toHaveLength(4);
+	for (const copy of copies) {
+		check(copy);
+		const blocks = await rows.where("workId").equals(copy.id).toArray();
+		if (copy.title === "素材") expect(blocks).toHaveLength(0);
+		else expect(blocks[0].dialogue?.face).toBe(copy.faces[3].id);
+	}
+	const [old] = await restore(legacy);
+	expect(names(old.faces)).toEqual(names(w.faces));
+	const appended = registerLayout(
+		s.work,
+		{
+			cols: 2,
+			rows: 1,
+			slots: [{ column: 1, row: 0, name: "驚き", category: "" }],
+		},
+		f.image,
+		p.id,
+	);
+	expect(appended.faces.at(-1)?.name).toBe("驚き");
+	expect(registeredSlots(appended, w.images[0], p.id).get(1)?.name).toBe(
+		"驚き",
+	);
+	expect(moveFaces(s.work, [newer, f], 1, 0)).toEqual(w.faces);
+	expect(() => moveVisible(people, [p, third], 0, 1)).toThrow();
+	expect(() => moveFaces(w, [f, w.faces[1]], 1, 0)).toThrow();
 });

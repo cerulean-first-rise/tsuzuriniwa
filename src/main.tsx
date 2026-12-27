@@ -1,3 +1,7 @@
+import { type PersonDraft, personChanged } from "./person-editor";
+import { OutputPanel } from "./output-panel";
+import { Settings, useReadingFont, readingStyle } from "./reading";
+import type { CSSProperties } from "react";
 import { Review, CheckStatus, type Target } from "./review";
 import { checkers, lookup } from "./checks";
 import { ChapterGrip } from "./chapter-grip";
@@ -6,16 +10,23 @@ import type { Capacity } from "./capacity";
 import { CopyDialog } from "./copy-dialog";
 import { Meter, useCapacity } from "./capacity-view";
 import { BackupPanel } from "./backup-panel";
-import { useEffect, useReducer, useState } from "react";
+import {
+	useEffect,
+	useReducer,
+	useState,
+	useRef,
+	useLayoutEffect,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { create, id, ensure, type Work } from "./domain";
 import { addWork, list, openWork, rows, type Session } from "./store";
 import { Editor, Reader, jump } from "./pages";
-import { Library } from "./faces";
+import { Library, type LibraryScreen } from "./faces";
 
 function App() {
 	const [, render] = useReducer((n) => n + 1, 0);
 	const [s, set] = useState<Session>();
+	const fontState = useReadingFont(s?.work);
 	const [deletion, ask] = useState<{
 		work: Work;
 		count: number;
@@ -35,6 +46,42 @@ function App() {
 		target && s?.work.chapters.some((c) => c.id === target.chapter);
 	const [page, go] = useState("章一覧");
 	const [locked, lock] = useState(false);
+	const [screen, setScreen] = useState<LibraryScreen>("管理メニュー");
+	const libraryDirty = useRef(false);
+	const scroll = useRef<Partial<Record<LibraryScreen, number>>>({});
+	function navigate(next: LibraryScreen) {
+		scroll.current[screen] = window.scrollY;
+		s?.clearError();
+		setScreen(next);
+	}
+	useLayoutEffect(() => {
+		if (page === "素材")
+			window.scrollTo(
+				0,
+				screen === "表情設定" || screen === "画像を追加"
+					? 0
+					: (scroll.current[screen] ?? 0),
+			);
+		else scroll.current = {};
+	}, [screen, page]);
+	const parent =
+		screen === "画像を追加" || screen === "表情設定"
+			? "元画像"
+			: "管理メニュー";
+	const [personForm, editPerson] = useState<PersonDraft>();
+	const personDirty = personForm && personChanged(personForm);
+	function closePerson() {
+		editPerson(undefined);
+		s?.clearError();
+		window.scrollTo(0, scroll.current.人物 ?? 0);
+	}
+	function cancelPerson() {
+		if (
+			!personDirty ||
+			window.confirm("人物の未保存の変更を破棄して一覧に戻りますか？")
+		)
+			closePerson();
+	}
 	const [editing, edit] = useState(false);
 	async function request(action: () => Promise<void>) {
 		wait(true);
@@ -102,7 +149,24 @@ function App() {
 		if (!resume) window.scrollTo(0, 0);
 	}
 	return (
-		<main>
+		<main
+			data-reading={
+				(s && ["作品設定", "作品出力", "編集", "読者"].includes(page)) ||
+				undefined
+			}
+			style={readingStyle(s?.work.reading, fontState) as CSSProperties}
+		>
+			{s &&
+				(fontState === "failed" || fontState === "timeout") &&
+				page !== "章一覧" &&
+				page !== "素材" && (
+					<small role="alert">
+						{fontState === "timeout"
+							? "本文フォントの読み込みが時間切れになりました。"
+							: "本文フォントを読み込めません。"}
+						代替表示のため折り返しが変わることがあります。保存後に再読み込みすると再試行できます。
+					</small>
+				)}
 			{error && (
 				<aside role="alert">
 					読み込み・保存失敗　{error}
@@ -281,24 +345,46 @@ function App() {
 							<button
 								disabled={s.busy || loading || locked}
 								type="button"
-								onClick={() =>
-									s.run(() => {
-										if (page === "章一覧") return home();
-										if (page === "編集" && returning) go("チェック");
-										else {
-											inspect(undefined);
-											go("章一覧");
-										}
-										window.scrollTo(0, 0);
-									})
+								onClick={
+									personForm
+										? cancelPerson
+										: page === "素材" && screen !== "管理メニュー"
+											? () => navigate(parent)
+											: page === "素材"
+												? () => {
+														if (
+															!libraryDirty.current ||
+															window.confirm(
+																"管理画面の未確定入力を破棄して章一覧へ戻りますか？",
+															)
+														)
+															s.run(() => {
+																go("章一覧");
+																window.scrollTo(0, 0);
+															});
+													}
+												: () =>
+														s.run(() => {
+															if (page === "章一覧") return home();
+															if (page === "編集" && returning) go("チェック");
+															else {
+																inspect(undefined);
+																go("章一覧");
+															}
+															window.scrollTo(0, 0);
+														})
 								}
 							>
 								‹{" "}
-								{page === "章一覧"
-									? "作品棚"
-									: page === "編集" && returning
-										? target.checker.label
-										: "章一覧"}
+								{personForm
+									? "人物一覧"
+									: page === "素材" && screen !== "管理メニュー"
+										? parent
+										: page === "章一覧"
+											? "作品棚"
+											: page === "編集" && returning
+												? target.checker.label
+												: "章一覧"}
 							</button>
 							<b>
 								{page === "編集"
@@ -309,7 +395,10 @@ function App() {
 								className={s.status === "保存失敗" ? "danger" : undefined}
 								role="status"
 							>
-								{s.status}
+								{((page === "作品設定" && locked) || personDirty) &&
+								s.status === "保存済み"
+									? "未保存"
+									: s.status}
 							</small>
 						</nav>
 					)}
@@ -362,21 +451,16 @@ function App() {
 								}}
 							/>
 						) : page === "作品設定" ? (
-							<section>
-								<h1>作品設定</h1>
-								<div className="card">
-									<label>
-										<input
-											type="checkbox"
-											checked={s.work.show}
-											onChange={() =>
-												s.run(() => s.write({ ...s.work, show: !s.work.show }))
-											}
-										/>
-										読者に名前を表示
-									</label>
-								</div>
-							</section>
+							<Settings lock={lock} s={s} loading={fontState === "loading"} />
+						) : page === "作品出力" ? (
+							<OutputPanel
+								s={s}
+								lock={lock}
+								settings={() => {
+									go("作品設定");
+									window.scrollTo(0, 0);
+								}}
+							/>
 						) : page === "チェック" && target ? (
 							<Review
 								s={s}
@@ -391,7 +475,19 @@ function App() {
 								}
 							/>
 						) : page === "素材" ? (
-							<Library s={s} />
+							<Library
+								s={s}
+								form={personForm}
+								screen={screen}
+								navigate={navigate}
+								dirty={libraryDirty}
+								remember={() => {
+									scroll.current.人物 = window.scrollY;
+								}}
+								edit={editPerson}
+								cancel={cancelPerson}
+								close={closePerson}
+							/>
 						) : page === "編集" ? (
 							<Editor
 								lock={lock}
@@ -450,6 +546,9 @@ function Chapters({
 				</button>
 				<button type="button" disabled={locked} onClick={() => go("作品設定")}>
 					<span aria-hidden="true">⚙ </span>作品設定
+				</button>
+				<button type="button" disabled={locked} onClick={() => go("作品出力")}>
+					作品出力
 				</button>
 				<label>
 					<input

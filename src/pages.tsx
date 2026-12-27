@@ -1,5 +1,13 @@
-import { BlockNav } from "./block-nav";
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { Text, StoryBody } from "./story";
+import { BlockNav, type BlockNavHandle } from "./block-nav";
+import {
+	memo,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	type ReactNode,
+} from "react";
 import {
 	initialChapterName,
 	type Block,
@@ -31,47 +39,27 @@ export function jump(key?: string, focus = false) {
 		}),
 	);
 }
-export function Text({ raw }: { raw: string }) {
-	return (
-		<span className="text">
-			{parse(raw).map((t) =>
-				t.reading ? (
-					<ruby key={t.start}>
-						{t.text}
-						<rt>{t.reading}</rt>
-					</ruby>
-				) : t.dots ? (
-					<span className="dots" key={t.start}>
-						{t.text}
-					</span>
-				) : (
-					t.text
-				),
-			)}
-		</span>
-	);
-}
 // Saved blocks are immutable. Library and name-setting changes remount the editor.
-const Story = memo(function Story({
+export const Story = memo(function Story({
 	s,
 	b,
 	children,
 }: {
 	s: Session;
-	b: Block;
+	b: Pick<Block, "rawText" | "dialogue">;
 	children?: ReactNode;
 }) {
 	const d = b.dialogue;
 	return (
-		<span className="story reading">
-			{d && <Portrait s={s} face={d.face} />}
-			<span>
-				{d?.name && s.work.show && <b className="name">{d.name}</b>}
-				{children ?? <Text raw={b.rawText} />}
-			</span>
-		</span>
+		<StoryBody
+			portrait={d && <Portrait s={s} face={d.face} />}
+			name={s.work.show ? d?.name : undefined}
+		>
+			{children ?? <Text raw={b.rawText} />}
+		</StoryBody>
 	);
 });
+
 function Mark({
 	b,
 	save,
@@ -344,6 +332,28 @@ function ChapterSplit({
 		</dialog>
 	);
 }
+// Measure the collapsed preview, not the much taller editing controls.
+function revealPreview(card: HTMLElement) {
+	const tools = document.querySelector(".tools");
+	const dock = document.querySelector(".editor-dock");
+	const body = card.querySelector(".link");
+	if (!tools || !dock || !body) return;
+	const top = tools.getBoundingClientRect().bottom;
+	const bottom = Math.min(innerHeight, dock.getBoundingClientRect().top);
+	const start = card.getBoundingClientRect().top;
+	const end = body.getBoundingClientRect().bottom;
+	if (start >= top && end <= bottom) return;
+	// Keep the beginning and portrait visible even when the text spans screens.
+	const gap = 8;
+	if (start < top) {
+		window.scrollBy(0, start - top - gap);
+	} else {
+		const overflow = end - bottom + gap;
+		const available = Math.max(0, start - top - gap);
+		window.scrollBy(0, Math.min(overflow, available));
+	}
+}
+
 export function Editor({ lock, s, editing, edit, read }: Props) {
 	const [insert, show] = useState<number>(),
 		[picker, pick] = useState(false),
@@ -354,6 +364,21 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 	const raw = s.manuscript;
 	const blocks = s.blocks,
 		current = s.current;
+	const nav = useRef<BlockNavHandle>(null);
+	const closing = useRef<string | null>(null);
+
+	useLayoutEffect(() => {
+		if (editing || !closing.current || closing.current !== current?.id) return;
+		const id = closing.current;
+		const frame = requestAnimationFrame(() => {
+			closing.current = null;
+			const card = document.getElementById(id);
+			if (!card || card.classList.contains("selected")) return;
+			revealPreview(card);
+			nav.current?.mark(current.sortOrder + 1);
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [editing, current]);
 	const copied = s.work.faces.find((f) => f.id === s.copied);
 	function clearCopy() {
 		s.copied = undefined;
@@ -739,7 +764,12 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 									<button
 										type="button"
 										className="wide"
-										onClick={() => s.run(() => edit(false))}
+										onClick={() =>
+											s.run(() => {
+												closing.current = b.id;
+												edit(false);
+											})
+										}
 									>
 										編集を閉じる
 									</button>
@@ -778,7 +808,9 @@ export function Editor({ lock, s, editing, edit, read }: Props) {
 			)}
 			{!modal && (
 				<div className="editor-dock">
-					{blocks.length > 1 && <BlockNav key={s.chapter} blocks={blocks} />}
+					{blocks.length > 1 && (
+						<BlockNav ref={nav} key={s.chapter} blocks={blocks} />
+					)}
 					{copied && (
 						<div className="clipboard row">
 							<Portrait s={s} face={copied.id} />
@@ -847,7 +879,13 @@ export function Reader({ s, back }: { s: Session; back: () => void }) {
 			hint(el.scrollHeight > el.clientHeight + el.scrollTop + 2);
 		check();
 		el.addEventListener("scroll", check);
-		return () => el.removeEventListener("scroll", check);
+		// A late font switch can change the page height without a scroll event.
+		const observer = new ResizeObserver(check);
+		if (el.firstElementChild) observer.observe(el.firstElementChild);
+		return () => {
+			observer.disconnect();
+			el.removeEventListener("scroll", check);
+		};
 	}, [scroll, current]);
 	return (
 		<div className="reader">

@@ -1,0 +1,13 @@
+Noto Serif JP Regular, Version 2.003-H1
+(c) 2017-2024 Adobe (http://www.adobe.com/).
+Distributed via @fontsource/noto-serif-jp 6.0.0
+See noto-serif-jp-LICENSE.txt for the SIL Open Font License 1.1
+and the additional notice supplied by Fontsource.
+
+Noto Sans JP Regular, Version 2.004-H2
+(c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+Distributed via @fontsource/noto-sans-jp 6.0.0
+See noto-sans-jp-LICENSE.txt for the SIL Open Font License 1.1.
+
+Both families include the unmodified Japanese and Latin 400 normal WOFF2
+files from these packages.
