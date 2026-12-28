@@ -20,6 +20,7 @@ import {
 	checked,
 	manifestSchema,
 	reissue,
+	needsV6,
 	version,
 	type Manifest,
 	type Payload,
@@ -83,7 +84,9 @@ export async function backup(key = "") {
 				},
 				keys,
 			);
-			if (w.faces.some((f) => f.secondary)) manifest.formatVersion = version;
+			if (needsV6(w)) manifest.formatVersion = version;
+			else if (w.faces.some((f) => f.secondary) && manifest.formatVersion < 5)
+				manifest.formatVersion = 5;
 			else if ((w.publication || w.cover) && manifest.formatVersion < 4)
 				manifest.formatVersion = 4;
 			else if (w.reading && manifest.formatVersion < 3)
@@ -198,6 +201,7 @@ async function unpack(file: Blob) {
 				raw.formatVersion === 2 ||
 				raw.formatVersion === 3 ||
 				raw.formatVersion === 4 ||
+				raw.formatVersion === 5 ||
 				raw.formatVersion === version,
 			unsupported,
 		);
@@ -211,7 +215,8 @@ async function unpack(file: Blob) {
 			const payload = checked(await json(item.path, limits.json), keys);
 			const w = payload.work;
 			ensure(
-				raw.formatVersion === version || !w.faces.some((f) => f.secondary),
+				(raw.formatVersion === version || !needsV6(w)) &&
+					(raw.formatVersion >= 5 || !w.faces.some((f) => f.secondary)),
 				invalid,
 			);
 			ensure(raw.formatVersion >= 2 || !w.checks, invalid);

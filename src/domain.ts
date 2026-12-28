@@ -92,7 +92,7 @@ export type Work = {
 	people: Person[];
 	images: ImageInfo[];
 	faces: Face[];
-	categories: (Entry & { type: "人物" | "表情" })[];
+	categories: (Entry & { type: "人物" | "表情"; parent?: string })[];
 	position?: { chapter: string; block?: string; index: number };
 };
 export function create(title: string): Work {
@@ -149,6 +149,24 @@ export function region(a: ImageInfo, c: number, r: number) {
 		h: Math.floor(((r + 1) * h) / rows) - y,
 	};
 }
+export function categoryLabel(w: Work, key: string) {
+	const c = w.categories.find((c) => c.id === key);
+	if (!c) return "未分類";
+	return c.parent
+		? `${w.categories.find((x) => x.id === c.parent)?.name} / ${c.name}`
+		: c.name;
+}
+export function expressionKey(person: string, category: string, name: string) {
+	return JSON.stringify([person, category, name.trim()]);
+}
+export function conflict(w: Work, x: Pick<Face, "name" | "category">) {
+	return `同名の表情があります：「${x.name.trim()}」（${categoryLabel(w, x.category)}）`;
+}
+function uniqueName(w: Work, names: Set<string>, x: PresetSlot | Face) {
+	const key = expressionKey("person" in x ? x.person : "", x.category, x.name);
+	if (names.has(key)) throw Error(conflict(w, x));
+	names.add(key);
+}
 export function validate(w: Work, blocks: Block[]) {
 	ensure(w.title.trim() && w.chapters.length);
 	if (w.publication) {
@@ -193,12 +211,27 @@ export function validate(w: Work, blocks: Block[]) {
 	for (const preset of w.presets) checkPreset(w, preset);
 	for (const a of originals(w)) region(a, 0, 0);
 	// Validate every reference once per save without scanning the entire library per block.
-	const categories = new Map(w.categories.map((c) => [c.id, c.type]));
+	const categories = new Map(w.categories.map((c) => [c.id, c]));
+	const siblings = new Set<string>();
+	for (const c of w.categories) {
+		if (c.parent !== undefined) {
+			const parent = categories.get(c.parent);
+			ensure(
+				c.type === "表情" &&
+					parent?.type === "表情" &&
+					parent.parent === undefined,
+				"表情カテゴリの親が不正です",
+			);
+		}
+		const k = JSON.stringify([c.type, c.parent, c.name.trim()]);
+		ensure(!siblings.has(k), "カテゴリが重複しています");
+		siblings.add(k);
+	}
 	const images = new Map(w.images.map((a) => [a.id, a]));
 	const people = new Set(w.people.map((p) => p.id));
 	const owners = new Map<string, string>();
 	const category = (key: string, type: string) =>
-		!key || categories.get(key) === type;
+		!key || categories.get(key)?.type === type;
 	for (const p of w.people) ensure(category(p.category, "人物"));
 	const names = new Set<string>();
 	const represented = w.faces.some((f) => f.secondary)
@@ -224,9 +257,7 @@ export function validate(w: Work, blocks: Block[]) {
 				ensure(represented.has(slot), "画像のマスに対応する表情がありません");
 			else represented.add(slot);
 		}
-		const key = `${f.person}:${f.name.trim()}`;
-		ensure(!names.has(key), "同じ人物に同名の表情があります");
-		names.add(key);
+		uniqueName(w, names, f);
 		owners.set(f.id, f.person);
 	}
 	const counts = new Map(w.chapters.map((c) => [c.id, 0]));
@@ -434,7 +465,8 @@ function checkLayout(w: Work, p: Layout) {
 	ensure(p.slots.length, "表情名を1件以上入力してください");
 	const cells = new Set<string>(),
 		names = new Set<string>();
-	for (const { column, row, name, category } of p.slots) {
+	for (const slot of p.slots) {
+		const { column, row, name, category } = slot;
 		const cell = `${column}:${row}`;
 		ensure(
 			Number.isInteger(column) &&
@@ -446,21 +478,18 @@ function checkLayout(w: Work, p: Layout) {
 				!cells.has(cell),
 			"マスの重複または範囲外です",
 		);
-		ensure(
-			name.trim() && !names.has(name.trim()),
-			`表情名が空欄または重複しています：${name}`,
-		);
+		ensure(name.trim(), `表情名が空欄または重複しています：${name}`);
 		ensure(
 			!category ||
 				w.categories.some((c) => c.type === "表情" && c.id === category),
 			"表情カテゴリを確認してください",
 		);
 		cells.add(cell);
-		names.add(name.trim());
+		uniqueName(w, names, slot);
 	}
 }
 // Recover the grid cell from region()'s rounded-down top-left pixel.
-function cellOf(a: ImageInfo, rect: Rect) {
+export function cellOf(a: ImageInfo, rect: Rect) {
 	return {
 		column: Math.ceil((rect.x * a.cols) / a.width),
 		row: Math.ceil((rect.y * a.rows) / a.height),
@@ -552,11 +581,30 @@ export function registeredSlots(w: Work, a: ImageInfo, person: string) {
 	return result;
 }
 
+export function categorize(
+	w: Work,
+	person: string,
+	ids: Set<string>,
+	category: string,
+) {
+	let count = 0;
+	const faces = w.faces.map((f) => {
+		if (!ids.has(f.id)) return f;
+		ensure(f.person === person);
+		count++;
+		return { ...f, category };
+	});
+	ensure(count && count === ids.size);
+	const next = { ...w, faces };
+	validate(next, []);
+	return next;
+}
 export function registerLayout(
 	w: Work,
 	p: Layout,
 	image: string,
 	person: string,
+	targets = new Map<number, Face>(),
 ): Work {
 	const a = w.images.find((x) => x.id === image);
 	ensure(
@@ -568,23 +616,43 @@ export function registerLayout(
 		p.cols === a.cols && p.rows === a.rows,
 		"画像とプリセットの列・行が一致しません",
 	);
-	const names = new Set(
-		w.faces.filter((x) => x.person === person).map((x) => x.name.trim()),
-	);
-	const conflicts = p.slots.filter((x) => names.has(x.name.trim()));
-	ensure(
-		!conflicts.length,
-		"同名の表情があるため一括登録を中止しました：" +
-			conflicts.map((x) => x.name).join("、"),
-	);
-	const added = p.slots.map((x) => ({
-		workId: w.id,
-		id: id(),
-		person,
-		image,
-		category: x.category,
-		name: x.name.trim(),
-		rect: region(a, x.column, x.row),
-	}));
-	return { ...w, faces: [...w.faces, ...added] };
+	const changes = new Map<string, PresetSlot>();
+	const added: Face[] = [];
+	for (const x of p.slots) {
+		const original = targets.get(x.row * a.cols + x.column);
+		if (original) {
+			ensure(!changes.has(original.id));
+			changes.set(original.id, x);
+		} else
+			added.push({
+				workId: w.id,
+				id: id(),
+				person,
+				image,
+				category: x.category,
+				name: x.name.trim(),
+				rect: region(a, x.column, x.row),
+			});
+	}
+	const faces = w.faces.map((f) => {
+		const x = changes.get(f.id);
+		if (!x) return f;
+		const original = targets.get(x.row * a.cols + x.column);
+		const cell = cellOf(a, f.rect);
+		ensure(
+			f.person === person &&
+				f.image === image &&
+				cell.column === x.column &&
+				cell.row === x.row &&
+				original?.name === f.name &&
+				original.category === f.category,
+			"表情が別画面で変更されました。マスの変更を取り消して選び直してください。",
+		);
+		changes.delete(f.id);
+		return { ...f, name: x.name.trim(), category: x.category };
+	});
+	ensure(!changes.size, "変更対象の表情がありません");
+	const next = { ...w, faces: [...faces, ...added] };
+	validate(next, []);
+	return next;
 }

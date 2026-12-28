@@ -123,6 +123,7 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 	await tap("表情を設定");
 	await p.getByLabel("人物を選択").selectOption({ label: "美咲" });
 	for (const name of ["通常", "笑顔", "喜び", "驚き", "悲しみ"]) {
+		if (name !== "通常") await tap("別表情を追加");
 		await p.getByPlaceholder("表情名").fill(name);
 		await tap("表情を登録");
 		await expect(

@@ -180,13 +180,14 @@ export function ImageManagement({
 }
 
 // A grid can be as large as the pixel dimensions. Bound both DOM and canvas usage.
-const batch = 48;
+export const batch = 48;
 export function Cells({
 	image,
 	selected,
 	select,
 	slots,
 	changes,
+	multi,
 	existing,
 }: {
 	image: ImageInfo;
@@ -194,6 +195,11 @@ export function Cells({
 	select: (n: number) => void;
 	slots: Map<number, PresetSlot>;
 	changes: Map<number, PresetSlot>;
+	multi?: {
+		selected: Set<number>;
+		eligible: Set<number>;
+		toggle: (n: number) => void;
+	};
 	existing: Map<number, PresetSlot>;
 }) {
 	const { cols, rows } = image;
@@ -247,7 +253,7 @@ export function Cells({
 			>
 				{Array.from({ length: Math.min(batch, total - start) }, (_, i) => {
 					const n = start + i,
-						name = slots.get(n)?.name;
+						name = (changes.get(n) ?? slots.get(n) ?? existing.get(n))?.name;
 					const state = changes.has(n)
 						? "入力中"
 						: existing.has(n)
@@ -258,18 +264,28 @@ export function Cells({
 						<button
 							type="button"
 							key={n}
-							aria-pressed={selected === n}
+							disabled={multi && !multi.eligible.has(n)}
+							aria-pressed={multi ? multi.selected.has(n) : selected === n}
 							aria-label={[position, name, state].join(" ")}
-							onClick={() => select(n)}
+							onClick={() => (multi ? multi.toggle(n) : select(n))}
 						>
 							<canvas />
+							{multi?.eligible.has(n) && (
+								<span className="batch-mark" aria-hidden="true">
+									{multi.selected.has(n) ? "☑" : "☐"}
+								</span>
+							)}
 							{cols > 4 && (
 								<small>
 									{(n % cols) + 1}列 {Math.floor(n / cols) + 1}行
 								</small>
 							)}
 							{name && <span className="cell-label">{name}</span>}
-							<small data-state={state}>{state}</small>
+							{state !== "未登録" && (
+								<small aria-hidden="true" data-state={state}>
+									{state === "登録済み" ? "✓" : "●"}
+								</small>
+							)}
 						</button>
 					);
 				})}

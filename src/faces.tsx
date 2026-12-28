@@ -1,7 +1,8 @@
 import { DragGrip } from "./chapter-grip";
 import { PersonEditor, personDraft, type PersonDraft } from "./person-editor";
 import { ImageImport } from "./image-import";
-import { Presets } from "./presets";
+import { Batch, useBatch, categories, type Category } from "./category-tools";
+import { Sheet, type Draft } from "./sheet";
 import {
 	useLayoutEffect,
 	type RefObject,
@@ -12,7 +13,7 @@ import {
 } from "react";
 import type { Session } from "./store";
 import { decode } from "./image-loader";
-import { ImageList, ImageManagement, Cells } from "./image-library";
+import { ImageList, ImageManagement } from "./image-library";
 import {
 	id,
 	moveVisible,
@@ -22,13 +23,12 @@ import {
 	type Block,
 	type ImageInfo,
 	type Rect,
-	type Work,
 	type Entry,
 	type Face,
-	type PresetSlot,
-	occupiedCells,
-	registeredSlots,
-	registerLayout,
+	conflict,
+	expressionKey,
+	categoryLabel,
+	categorize,
 } from "./domain";
 
 // Share only in-flight work for the same immutable image in this session.
@@ -166,6 +166,7 @@ function OrderedRows<T extends Entry>({
 	));
 }
 function Filter<T extends Entry & { category: string }>({
+	bulkPerson,
 	manage,
 	items,
 	cats,
@@ -174,15 +175,24 @@ function Filter<T extends Entry & { category: string }>({
 }: {
 	items: T[];
 	manage?: Management;
-	cats: Entry[];
+	cats: Category[];
+	bulkPerson?: string;
 	label: "人物" | "表情";
 	children: (x: T) => ReactNode;
 }) {
 	const [query, search] = useState(""),
 		[category, filter] = useState("*");
+	const batch = useBatch<string>();
+	const bulk = !!bulkPerson && !!manage && label === "表情";
+	const childrenOf = new Set(
+		cats.filter((c) => c.parent === category).map((c) => c.id),
+	);
 	const results = items.filter(
 		(x) =>
-			x.name.includes(query) && (category === "*" || category === x.category),
+			x.name.includes(query) &&
+			(category === "*" ||
+				category === x.category ||
+				childrenOf.has(x.category)),
 	);
 	return (
 		<>
@@ -192,24 +202,61 @@ function Filter<T extends Entry & { category: string }>({
 					placeholder={`${label}検索`}
 					aria-label={`${label}検索`}
 					value={query}
-					onChange={(e) => search(e.target.value)}
+					onChange={(e) => {
+						search(e.target.value);
+						if (batch.selected) batch.set(new Set());
+					}}
 				/>
 				<select
 					aria-label={`${label}絞り込み`}
 					value={category}
-					onChange={(e) => filter(e.target.value)}
+					onChange={(e) => {
+						filter(e.target.value);
+						if (batch.selected) batch.set(new Set());
+					}}
 				>
 					<option value="*">全カテゴリ</option>
 					<option value="">未分類</option>
 					<Options items={cats} />
 				</select>
 			</div>
+			{bulk && (
+				<Batch
+					save
+					cats={cats}
+					ids={results.map((x) => x.id)}
+					batch={batch}
+					apply={(ids, category) => {
+						const s = manage.s;
+						void s.run(async () => {
+							await s.write(categorize(s.work, bulkPerson, ids, category));
+							batch.set(undefined);
+						});
+					}}
+				/>
+			)}
 			<div
 				className={
 					!manage ? "strip" : label === "人物" ? "person-list" : "face-list"
 				}
 			>
-				{results.length ? (
+				{bulk && batch.selected ? (
+					results.map((x) => (
+						<button
+							type="button"
+							className="bulk-choice"
+							key={x.id}
+							aria-pressed={batch.selected?.has(x.id)}
+							onClick={() => batch.toggle(x.id)}
+						>
+							<Portrait s={manage.s} face={x.id} />
+							<span>
+								{x.name}
+								<small>{categoryLabel(manage.s.work, x.category)}</small>
+							</span>
+						</button>
+					))
+				) : results.length ? (
 					manage ? (
 						<OrderedRows
 							s={manage.s}
@@ -229,9 +276,6 @@ function Filter<T extends Entry & { category: string }>({
 		</>
 	);
 }
-function categories(w: Work, type: string) {
-	return w.categories.filter((c) => c.type === type);
-}
 function CategoryManager({
 	locked,
 	s,
@@ -247,9 +291,28 @@ function CategoryManager({
 }) {
 	const w = s.work;
 	const name = value.trim();
+	const [parent, select] = useState("");
+	const roots = w.categories.filter((c) => c.type === group && !c.parent);
+	const children = w.categories.filter(
+		(c) => c.type === group && c.parent === parent,
+	);
 	return (
 		<details className="category-manager">
 			<summary>{group}カテゴリの管理</summary>
+			{group === "表情" && (
+				<select
+					aria-label="親カテゴリ"
+					value={parent}
+					onChange={(e) => select(e.target.value)}
+				>
+					<option value="">親カテゴリを管理</option>
+					{roots.map((x) => (
+						<option key={x.id} value={x.id}>
+							{x.name}
+						</option>
+					))}
+				</select>
+			)}
 			<div className="row">
 				<input
 					placeholder={`${group}カテゴリ名`}
@@ -264,27 +327,35 @@ function CategoryManager({
 					onClick={() =>
 						s.run(async () => {
 							ensure(
-								!categories(w, group).some((x) => x.name === name),
+								!(parent ? children : roots).some(
+									(x) => x.name.trim() === name,
+								),
 								"未登録のカテゴリ名を入力してください",
 							);
 							await s.write({
 								...w,
 								categories: [
 									...w.categories,
-									{ workId: w.id, id: id(), name, type: group },
+									{
+										workId: w.id,
+										id: id(),
+										name,
+										type: group,
+										...(parent ? { parent } : {}),
+									},
 								],
 							});
 							setValue("");
 						})
 					}
 				>
-					カテゴリ追加
+					{parent ? "子カテゴリ追加" : "カテゴリ追加"}
 				</button>
 			</div>
 			<OrderedRows
 				s={s}
 				label={`${group}カテゴリ`}
-				items={categories(w, group)}
+				items={parent ? children : roots}
 				locked={locked}
 			>
 				{(item) => <span>{item.name}</span>}
@@ -293,7 +364,7 @@ function CategoryManager({
 	);
 }
 
-type FaceDraft = Pick<Face, "id" | "name" | "category">;
+type FaceDraft = Pick<Face, "id" | "name" | "category"> & { original: Face };
 function FaceEditor({
 	draft,
 	update,
@@ -314,16 +385,21 @@ function FaceEditor({
 	}, []);
 	const w = s.work;
 	const trimmed = name.trim();
-	const error = !trimmed
-		? "表情名を入力してください"
-		: w.faces.some(
-					(x) =>
-						x.person === face.person &&
-						x.id !== face.id &&
-						x.name.trim() === trimmed,
-				)
-			? "同じ人物に同名の表情があります"
-			: "";
+	const error =
+		draft.original.name !== face.name ||
+		draft.original.category !== face.category
+			? "別画面で変更された表情です。入力を控えて編集し直してください。"
+			: !trimmed
+				? "表情名を入力してください"
+				: w.faces.some(
+							(x) =>
+								x.person === face.person &&
+								x.id !== face.id &&
+								expressionKey(x.person, x.category, x.name) ===
+									expressionKey(face.person, category, trimmed),
+						)
+					? conflict(w, draft)
+					: "";
 	function save() {
 		return s.run(async () => {
 			ensure(!error, error);
@@ -424,6 +500,7 @@ function FaceList({
 		<>
 			<Filter
 				key={person}
+				bulkPerson={editing ? undefined : person}
 				manage={manage}
 				label="表情"
 				items={faces}
@@ -434,6 +511,7 @@ function FaceList({
 						type="button"
 						key={f.id}
 						aria-label={`${f.name}を編集`}
+						aria-description={categoryLabel(w, f.category)}
 						aria-pressed={editing?.id === f.id}
 						onClick={() => {
 							s.clearError();
@@ -445,11 +523,19 @@ function FaceList({
 										face.category === editing.category) ||
 									window.confirm("編集中の表情の変更を破棄しますか？"))
 							)
-								setEditing({ id: f.id, name: f.name, category: f.category });
+								setEditing({
+									original: f,
+									id: f.id,
+									name: f.name,
+									category: f.category,
+								});
 						}}
 					>
 						<Portrait s={s} face={f.id} />
-						{f.name}
+						<span>
+							<span>{f.name}</span>
+							<small>{categoryLabel(w, f.category)}</small>
+						</span>
 					</button>
 				)}
 			</Filter>
@@ -473,6 +559,7 @@ export function Library({
 	screen,
 	navigate,
 	dirty,
+	reportSheet,
 	remember,
 	s,
 	form,
@@ -485,6 +572,7 @@ export function Library({
 	screen: LibraryScreen;
 	navigate: (screen: LibraryScreen) => void;
 	dirty: RefObject<boolean>;
+	reportSheet: (dirty: boolean) => void;
 	remember: () => void;
 	edit: (draft: PersonDraft) => void;
 	cancel: () => void;
@@ -501,17 +589,7 @@ export function Library({
 	const [presetNames, setPresetNames] = useState<Record<string, string>>({});
 	const [person, choose] = useState(w.people[0]?.id ?? ""),
 		[image, show] = useState("");
-	const [drafts, setDrafts] = useState<
-		Record<
-			string,
-			{
-				cells: Map<number, PresetSlot>;
-				loaded: boolean;
-				sourceId?: string;
-				registered?: Map<number, PresetSlot>;
-			}
-		>
-	>({});
+	const [drafts, setDrafts] = useState<Record<string, Draft>>({});
 	const [query, search] = useState("");
 	const [pendingFiles, setPendingFiles] = useState(false);
 	const [firstAdded, added] = useState("");
@@ -565,75 +643,11 @@ export function Library({
 
 	const a = w.images.find((x) => x.id === image);
 	const target = `${image}:${person}`;
-	const { cells, loaded, sourceId, registered } = drafts[target] ?? {
-		cells: new Map<number, PresetSlot>(),
-		loaded: false,
-	};
-	const index = positions[target] ?? 0;
-	function point(n: number) {
-		setPositions((old) => ({ ...old, [target]: n }));
-	}
-	const existing =
-		a && screen === "表情設定"
-			? registeredSlots(w, a, person)
-			: new Map<number, PresetSlot>();
+	const unsaved = !!drafts[target]?.cells.size;
+	useLayoutEffect(() => {
+		reportSheet(unsaved);
+	}, [reportSheet, unsaved]);
 
-	const pending = [...cells.values()].filter((x) => x.name.trim());
-	const layout = new Map(loaded ? registered : existing);
-	for (const [key, slot] of cells) {
-		if (slot.name.trim()) layout.set(key, slot);
-		else layout.delete(key);
-	}
-	const current = cells.get(index) ?? layout.get(index);
-	function stage(
-		next: Map<number, PresetSlot>,
-		source = sourceId,
-		fromPreset = loaded,
-		base = registered,
-	) {
-		setDrafts((old) => ({
-			...old,
-			[target]: {
-				cells: next,
-				loaded: fromPreset,
-				sourceId: source,
-				registered: base,
-			},
-		}));
-		s.clearError();
-	}
-	function changeCell(patch: Partial<Pick<PresetSlot, "name" | "category">>) {
-		if (!a) return;
-		const slot = {
-			column: index % a.cols,
-			row: Math.floor(index / a.cols),
-			name: "",
-			category: "",
-			...current,
-			...patch,
-		};
-		stage(new Map(cells).set(index, slot));
-	}
-	function register(all: boolean) {
-		if (!a) return;
-		const slots = all ? pending : current ? [current] : [];
-		return s.run(async () => {
-			ensure(
-				slots.length && slots.every((x) => x.name.trim()),
-				"表情名を入力してください",
-			);
-			await s.write(
-				registerLayout(w, { cols: a.cols, rows: a.rows, slots }, a.id, person),
-			);
-			const rest = new Map(cells);
-			for (const slot of slots) rest.delete(slot.row * a.cols + slot.column);
-			const base = new Map(registered);
-			if (loaded)
-				for (const slot of slots)
-					base.set(slot.row * a.cols + slot.column, slot);
-			stage(rest, sourceId, loaded, base);
-		});
-	}
 	return (
 		<div>
 			{screen === "管理メニュー" && (
@@ -783,110 +797,26 @@ export function Library({
 			{screen === "表情設定" && a && (
 				<section className="card sheet-editor" key={a.id}>
 					<h2>表情設定</h2>
-					<strong>{a.name}</strong>
-					<small>
-						登録済み {occupiedCells([a], w.faces).get(a.id)?.size ?? 0}/
-						{a.cols * a.rows}マス（全人物）
-					</small>
+					<strong>
+						{a.name}（{a.cols}列 × {a.rows}行）
+					</strong>
 					{selectPerson}
-					<Cells
-						image={a}
-						selected={index}
-						select={point}
-						slots={layout}
-						changes={cells}
-						existing={existing}
+					<Sheet
+						key={target}
+						s={s}
+						a={a}
+						person={person}
+						draft={drafts[target]}
+						setDraft={(value) =>
+							setDrafts((old) => ({ ...old, [target]: value }))
+						}
+						index={positions[target] ?? 0}
+						point={(n) => setPositions((old) => ({ ...old, [target]: n }))}
+						presetName={presetNames[target]}
+						setName={(value) =>
+							setPresetNames((old) => ({ ...old, [target]: value }))
+						}
 					/>
-					<div className="row">
-						<label>
-							表情カテゴリ
-							<select
-								aria-label="表情カテゴリ"
-								value={current?.category ?? ""}
-								onChange={(e) => changeCell({ category: e.target.value })}
-							>
-								<option value="">未分類</option>
-								<Options items={categories(w, "表情")} />
-							</select>
-						</label>
-						<label>
-							表情名
-							<input
-								placeholder="表情名"
-								value={current?.name ?? ""}
-								onChange={(e) => changeCell({ name: e.target.value })}
-							/>
-						</label>
-					</div>
-					<div className="row">
-						<button
-							className="primary"
-							type="button"
-							disabled={!person || !cells.get(index)?.name.trim()}
-							onClick={() => register(false)}
-						>
-							表情を登録
-						</button>
-						{(pending.length > 1 ||
-							(pending.length === 1 && !cells.get(index)?.name.trim())) && (
-							<button
-								type="button"
-								className="primary"
-								disabled={!person}
-								onClick={() => register(true)}
-							>
-								{pending.length}件を一括登録
-							</button>
-						)}
-					</div>
-					<details key={target}>
-						<summary>表情配置プリセット</summary>
-						<Presets
-							key={target}
-							draftName={presetNames[target]}
-							rememberName={(value) =>
-								setPresetNames((old) => ({ ...old, [target]: value }))
-							}
-							s={s}
-							source={w.presets.find((p) => p.id === sourceId)}
-							onSaved={(key) => stage(cells, key)}
-							layout={{
-								cols: a.cols,
-								rows: a.rows,
-								slots: [...layout.values()]
-									.sort((x, y) => x.row - y.row || x.column - y.column)
-									.map((x) => ({ ...x, name: x.name.trim() })),
-							}}
-							load={(preset) => {
-								if (!a || preset.cols !== a.cols || preset.rows !== a.rows)
-									return false;
-								if (
-									cells.size &&
-									!window.confirm(
-										"入力中のマスをプリセットの内容に置き換えますか？ 登録済みの表情は変わりません。",
-									)
-								)
-									return false;
-								stage(
-									new Map(
-										preset.slots.map((x) => [
-											x.row * a.cols + x.column,
-											{ ...x },
-										]),
-									),
-									preset.id,
-									true,
-									new Map(),
-								);
-								const first = preset.slots[0];
-								point(first.row * a.cols + first.column);
-								document
-									.querySelector(".grid")
-									?.scrollIntoView({ block: "center" });
-								return true;
-							}}
-						/>
-					</details>
 					<ImageManagement
 						s={s}
 						current={a}
@@ -980,11 +910,13 @@ export function Picker({
 							key={x.id}
 							type="button"
 							aria-label={x.name}
+							aria-description={categoryLabel(w, x.category)}
 							aria-pressed={x.id === key}
 							onClick={() => select(x.id)}
 						>
 							<Portrait s={s} face={x.id} />
 							{x.name}
+							<small>{categoryLabel(w, x.category)}</small>
 						</button>
 					)}
 				</Filter>
