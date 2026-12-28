@@ -634,6 +634,9 @@ export function registerLayout(
 				rect: region(a, x.column, x.row),
 			});
 	}
+	ensure(changes.size === targets.size, "変更対象のマスが一致しません");
+	// Apply the complete replacement set before checking names. This permits
+	// swapping names and assigning a released name to a newly added face.
 	const faces = w.faces.map((f) => {
 		const x = changes.get(f.id);
 		if (!x) return f;
@@ -653,6 +656,48 @@ export function registerLayout(
 	});
 	ensure(!changes.size, "変更対象の表情がありません");
 	const next = { ...w, faces: [...faces, ...added] };
+	validate(next, []);
+	return next;
+}
+
+// The category ID, not its path, owns all assignments.
+type CategoryRecord = Work["categories"][number];
+export function categoryInUse(w: Work, key: string) {
+	if (w.categories.some((c) => c.parent === key)) return "子カテゴリがあります";
+	if (w.people.some((p) => p.category === key)) return "人物が使用中です";
+	if (w.faces.some((f) => f.category === key)) return "表情が使用中です";
+	if (w.presets.some((p) => p.slots.some((x) => x.category === key)))
+		return "プリセットが使用中です";
+	return "";
+}
+export function changeCategory(
+	w: Work,
+	original: CategoryRecord,
+	edit?: { name: string; parent: string },
+) {
+	const current = w.categories.find((c) => c.id === original.id);
+	ensure(
+		current &&
+			current.type === original.type &&
+			current.name === original.name &&
+			current.parent === original.parent,
+		"カテゴリが変更されています。選び直してください",
+	);
+	const categories = w.categories.filter((c) => c.id !== original.id);
+	if (edit) {
+		const name = edit.name.trim();
+		ensure(name, "カテゴリ名を入力してください");
+		const item = { ...current, name };
+		if (edit.parent) item.parent = edit.parent;
+		else delete item.parent;
+		if (item.parent === current.parent)
+			categories.splice(w.categories.indexOf(current), 0, item);
+		else categories.push(item);
+	} else {
+		const reason = categoryInUse(w, current.id);
+		ensure(!reason, reason);
+	}
+	const next = { ...w, categories };
 	validate(next, []);
 	return next;
 }

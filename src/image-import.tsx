@@ -35,12 +35,12 @@ export async function describeImage(
 
 export function ImageImport({
 	s,
-	onSaved,
+	onList,
 	pendingChanged,
 	active,
 }: {
 	s: Session;
-	onSaved: (first: string) => void;
+	onList: () => void;
 	pendingChanged: (dirty: boolean) => void;
 	active: boolean;
 }) {
@@ -59,7 +59,6 @@ export function ImageImport({
 		if (!active && !files.length) setResult(undefined);
 	}, [active, files]);
 	function clear() {
-		onSaved("");
 		if (input.current) input.current.value = "";
 		setFiles([]);
 		setResult(undefined);
@@ -69,7 +68,6 @@ export function ImageImport({
 		return s.run(async () => {
 			const failed: PendingImage[] = [];
 			const errors: string[] = [];
-			let first = "";
 			let saved = 0;
 			for (const [i, pending] of files.entries()) {
 				const { file } = pending;
@@ -88,7 +86,6 @@ export function ImageImport({
 						[],
 						file,
 					);
-					first ||= item.id;
 					saved++;
 				} catch (error) {
 					failed.push(pending);
@@ -105,7 +102,6 @@ export function ImageImport({
 			setFiles(failed);
 			setResult({ saved, errors });
 			setProgress(0);
-			onSaved(first);
 		});
 	}
 	const retry = !!result?.errors.length;
@@ -127,7 +123,6 @@ export function ImageImport({
 						file,
 					}));
 					if (!picked.length) return;
-					onSaved("");
 					setFiles((prev) => [...prev, ...picked]);
 					setResult(undefined);
 				}}
@@ -238,7 +233,12 @@ export function ImageImport({
 							</button>
 						</div>
 					) : (
-						<strong>✓ {result.saved}件の画像を登録しました。</strong>
+						<>
+							<strong>✓ {result.saved}件の画像を登録しました。</strong>
+							<button className="wide" type="button" onClick={onList}>
+								元画像一覧へ
+							</button>
+						</>
 					))
 				)}
 			</div>

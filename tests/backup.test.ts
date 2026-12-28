@@ -23,6 +23,7 @@ import {
 	registeredSlots,
 	registerLayout,
 	categorize,
+	changeCategory,
 	type Work,
 } from "../src/domain";
 
@@ -1190,4 +1191,107 @@ it("AT-F23 親のみでも異なる所属の同名表情または同名配置が
 			await works.put(w);
 		}
 	}
+});
+
+it("AT-F26 改名後の旧名を個別・混在保存で再利用し、入れ替えても本文参照を維持", async () => {
+	const { w, b, image } = await fixture();
+	const f = w.faces[0],
+		slot = w.presets[0].slots[0];
+	const newSlot = { ...slot, column: 0 };
+	const rename = { ...slot, name: "微笑" };
+	const apply = (
+		work: Work,
+		slots: (typeof slot)[],
+		targets: Map<number, typeof f>,
+	) =>
+		registerLayout(
+			work,
+			{ cols: 2, rows: 1, slots },
+			image.id,
+			f.person,
+			targets,
+		);
+	const edit = new Map([[1, f]]);
+	const renamed = apply(w, [rename], edit);
+	expect(renamed.faces).toEqual([{ ...f, name: "微笑" }]);
+	const separate = apply(renamed, [newSlot], new Map());
+	const mixed = apply(w, [rename, newSlot], edit);
+	for (const next of [separate, mixed]) {
+		expect(next.faces.map((x) => x.name)).toEqual(["微笑", "笑顔"]);
+		expect(next.faces[0].id).toBe(b.dialogue?.face);
+		expect(next.faces[1].id).not.toBe(f.id);
+		const targets = new Map([
+			[1, next.faces[0]],
+			[0, next.faces[1]],
+		]);
+		expect(() => apply(next, [slot], new Map([[1, next.faces[0]]]))).toThrow(
+			/笑顔.*喜/,
+		);
+		expect(() => apply(next, [slot], targets)).toThrow("変更対象");
+		const swapped = apply(next, [slot, { ...newSlot, name: "微笑" }], targets);
+		expect(swapped.faces).toEqual([f, { ...next.faces[1], name: "微笑" }]);
+	}
+	const session = await openWork(w.id, () => {});
+	await session.write(mixed);
+	expect((await works.get(w.id))?.faces).toEqual(mixed.faces);
+	expect(await rows.get(b.id)).toEqual(b);
+	const person = { ...w.people[0], id: id(), name: "ミリア" };
+	const other = registerLayout(
+		{ ...mixed, people: [...w.people, person] },
+		w.presets[0],
+		image.id,
+		person.id,
+	);
+	expect(other.faces.at(-1)?.name).toBe(f.name);
+});
+
+it("AT-F27 カテゴリ改名・所属変更・未使用のみ削除、子・人物・表情・配置の参照を保護", async () => {
+	const { w, b } = await fixture();
+	const [pc, fc] = w.categories;
+	const root = { ...fc, id: id(), name: "普段着" };
+	const another = { ...fc, id: id(), name: "戦闘服" };
+	const work = { ...w, categories: [pc, fc, root, another] };
+	expect(() => changeCategory(work, pc)).toThrow("人物が使用中");
+	expect(() => changeCategory(work, fc)).toThrow("表情が使用中");
+	expect(() => changeCategory({ ...work, faces: [] }, fc)).toThrow(
+		"プリセット",
+	);
+	expect(() =>
+		changeCategory(work, pc, { name: "旅人", parent: root.id }),
+	).toThrow();
+	expect(() =>
+		changeCategory(work, fc, { name: "普段着", parent: "" }),
+	).toThrow("重複");
+	const next = changeCategory(work, fc, { name: "通常", parent: root.id });
+	expect(() => changeCategory(next, root)).toThrow("子カテゴリ");
+	expect(() =>
+		changeCategory(next, root, { name: "服", parent: another.id }),
+	).toThrow();
+	expect(() => changeCategory(next, fc)).toThrow("変更されています");
+	const moved = changeCategory(next, next.categories[3], {
+		name: "通常",
+		parent: another.id,
+	});
+	const final = changeCategory(changeCategory(moved, root), pc, {
+		name: "旅人",
+		parent: "",
+	});
+	const session = await openWork(w.id, () => {});
+	await session.write(final);
+	expect(final.categories).toEqual([
+		{ ...pc, name: "旅人" },
+		another,
+		{ ...fc, name: "通常", parent: another.id },
+	]);
+	expect(final.people).toEqual(w.people);
+	expect(final.presets).toEqual(w.presets);
+	expect(final.faces).toEqual(w.faces);
+	expect(await rows.get(b.id)).toEqual(b);
+	const [copy] = await restore(await backup(w.id));
+	const child = copy.categories.find((c) => c.parent);
+	expect(child?.parent).toBe(
+		copy.categories.find((c) => c.name === "戦闘服")?.id,
+	);
+	expect(copy.faces[0].category).toBe(child?.id);
+	expect(copy.presets[0].slots[0].category).toBe(child?.id);
 });

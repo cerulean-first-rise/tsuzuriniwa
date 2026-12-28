@@ -162,7 +162,7 @@ export function Sheet({
 					targets,
 				),
 			);
-			selectFace("");
+			selectFace(targets.get(index)?.id ?? "");
 			setDraft({ ...draft, cells: rest, applied: saved });
 		});
 	}

@@ -905,3 +905,12 @@ aside.chapter-alert {
 .bulk-choice {display:flex;align-items:center;gap:10px;text-align:left;margin:0}
 .grid .batch-mark {position:absolute;left:2px;top:2px;background:white;color:var(--selection);font-size:17px;line-height:20px;border-radius:4px}
 .grid small[data-state="入力中"] {color:#ac5200}
+.category-manager .category-entry {
+ display:flex; justify-content:space-between; align-items:center; gap:8px;
+ border:0; background:transparent; text-align:left; min-width:0;
+}
+.category-entry span:first-child {overflow-wrap:anywhere}
+.category-entry span:last-child {flex:none; font-size:13px; font-weight:400}
+.category-children {grid-column:1/-1; margin-left:18px; border-left:2px solid var(--line);min-width:0}
+.category-edit {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;padding:8px 0}
+.category-manager .order-row:has(> .category-children)> .chapter-grip {align-self:start}
