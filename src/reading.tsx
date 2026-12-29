@@ -1,3 +1,4 @@
+import { localFile } from "./local-files";
 import { useEffect, useState } from "react";
 import type { Session } from "./store";
 import { StoryBody, Text } from "./story";
@@ -140,7 +141,7 @@ export function Settings({
 					portrait={
 						<span className="portrait">
 							<img
-								src="/sample-portrait.svg"
+								src={localFile("/sample-portrait.svg")}
 								width="120"
 								height="120"
 								alt="サンプル顔グラ"

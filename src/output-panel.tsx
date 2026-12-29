@@ -1,3 +1,5 @@
+import { standalone } from "./local-files";
+import { previewFrame } from "./preview-frame";
 import { liveQuery } from "dexie";
 import { discardHtml, replaceHtml, loadHtml } from "./artifact";
 import { useEffect, useRef, useState } from "react";
@@ -68,12 +70,36 @@ export function OutputPanel({
 		});
 		return () => sub.unsubscribe();
 	}, [w.id]);
-	async function run(action: "generate" | "download" | "delete") {
+	async function run(action: "generate" | "download" | "delete" | "preview") {
 		if (busy.current) return;
 		busy.current = true;
 		lock(true);
 		fail("");
 		try {
+			if (action === "preview" && item) {
+				const saved = await loadHtml(item.token);
+				const dialog = document.createElement("dialog");
+				dialog.className = "local-preview";
+				const close = document.createElement("button");
+				close.type = "button";
+				close.textContent = "プレビューを閉じる";
+				close.onclick = () => dialog.close();
+				const { frame, dispose } = previewFrame(saved);
+				function cleanup() {
+					dispose();
+					dialog.remove();
+				}
+				dialog.addEventListener("close", cleanup, { once: true });
+				dialog.append(close, frame);
+				document.body.append(dialog);
+				try {
+					dialog.showModal();
+				} catch {
+					cleanup();
+					throw Error("このビューアではプレビューを表示できません。");
+				}
+				return;
+			}
 			if (action === "download" && !zip && item) {
 				status("HTMLを読み込み中…");
 				const saved = await loadHtml(item.token);
@@ -194,14 +220,16 @@ export function OutputPanel({
 							type="button"
 							className="primary wide"
 							onClick={() =>
-								window.open(
-									`./preview.html#${item.token}`,
-									"_blank",
-									"noopener,noreferrer",
-								)
+								standalone
+									? run("preview")
+									: window.open(
+											`./preview.html#${item.token}`,
+											"_blank",
+											"noopener,noreferrer",
+										)
 							}
 						>
-							出力作品を開く ↗
+							{standalone ? "出力作品を開く" : "出力作品を開く ↗"}
 						</button>
 						<button
 							type="button"

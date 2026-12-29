@@ -1,3 +1,4 @@
+import { standalone } from "./local-files";
 import { useRef, useState, useEffect } from "react";
 import type { Work } from "./domain";
 import { backup, restore } from "./backup";
@@ -114,7 +115,9 @@ export function BackupPanel({
 						ZIPを保存
 					</button>
 					<small>
-						Safariでダウンロード後、「ファイル」でZIPを確認してください。端末内だけに保存する場合は、先にダウンロード先を「このiPhone内」に設定してください。
+						{standalone
+							? "「ファイル」でZIPを確認してください。保存できない場合は、このビューアでの制作を始めないでください。"
+							: "Safariでダウンロード後、「ファイル」でZIPを確認してください。端末内だけに保存する場合は、先にダウンロード先を「このiPhone内」に設定してください。"}
 					</small>
 				</>
 			)}

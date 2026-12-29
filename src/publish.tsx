@@ -1,3 +1,4 @@
+import { localFile, standalone } from "./local-files";
 import { renderToStaticMarkup } from "react-dom/server.browser";
 import {
 	BlobReader,
@@ -30,6 +31,18 @@ function dataURL(blob: Blob): Promise<string> {
 	});
 }
 async function resource(path: string) {
+	if (standalone) {
+		const value = localFile(`/fonts/${path}`);
+		if (path.endsWith(".txt")) return new Blob([value]);
+		return new Blob(
+			[
+				Uint8Array.from(atob(value.slice(value.indexOf(",") + 1)), (c) =>
+					c.charCodeAt(0),
+				),
+			],
+			{ type: "font/woff2" },
+		);
+	}
 	const abort = new AbortController();
 	const timer = setTimeout(() => abort.abort(), 30000);
 	try {
