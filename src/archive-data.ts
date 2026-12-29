@@ -76,7 +76,11 @@ const work = z.strictObject({
 	position: position.optional(),
 	chapters: z.array(z.strictObject({ ...entry, sortOrder: index })),
 	categories: z.array(
-		z.strictObject({ ...entry, type: z.enum(["人物", "表情"]) }),
+		z.strictObject({
+			...entry,
+			type: z.enum(["人物", "表情"]),
+			parent: key.optional(),
+		}),
 	),
 	people: z.array(
 		z.strictObject({
@@ -122,13 +126,27 @@ const block = z.strictObject({
 });
 const data = z.strictObject({ work, blocks: z.array(block) });
 export type Payload = { work: Work; blocks: Block[] };
-export const version = 5;
+export const version = 6;
+// Emit the oldest format that can represent the work without ambiguous names.
+export function needsV6(w: Work) {
+	if (w.categories.some((c) => c.parent)) return true;
+	const seen = new Set<string>();
+	for (const f of w.faces) {
+		const key = JSON.stringify([f.person, f.name.trim()]);
+		if (seen.has(key)) return true;
+		seen.add(key);
+	}
+	return w.presets.some(
+		(p) => new Set(p.slots.map((x) => x.name.trim())).size !== p.slots.length,
+	);
+}
 export const manifestSchema = z.strictObject({
 	formatVersion: z.union([
 		z.literal(1),
 		z.literal(2),
 		z.literal(3),
 		z.literal(4),
+		z.literal(5),
 		z.literal(version),
 	]),
 	exportedAt: z.iso.datetime(),
@@ -178,11 +196,6 @@ export function checked(value: unknown, keys: Set<string>): Payload {
 			"編集位置が正しくありません",
 		);
 	}
-	ensure(
-		new Set(w.categories.map((c) => JSON.stringify([c.type, c.name.trim()])))
-			.size === w.categories.length,
-		"カテゴリが重複しています",
-	);
 	return { work: w, blocks };
 }
 
@@ -209,6 +222,7 @@ export function reissue({ work: w, blocks }: Payload) {
 		item.id = next;
 	}
 	for (const item of entries) item.workId = w.id;
+	for (const c of w.categories) if (c.parent) c.parent = ref(c.parent);
 	for (const person of w.people)
 		if (person.category) person.category = ref(person.category);
 	for (const face of w.faces) {

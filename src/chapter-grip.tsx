@@ -55,7 +55,7 @@ export function DragGrip({
 		if (!source?.parentElement) return;
 		const others = Array.from(
 			source.parentElement.querySelectorAll<HTMLElement>(
-				".chapter-card, .order-row",
+				":scope > .chapter-card, :scope > .order-row",
 			),
 		).filter((c) => c !== source);
 		if (!others.length) return;

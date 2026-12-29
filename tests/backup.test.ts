@@ -22,6 +22,8 @@ import {
 	moveFaces,
 	registeredSlots,
 	registerLayout,
+	categorize,
+	changeCategory,
 	type Work,
 } from "../src/domain";
 
@@ -188,52 +190,81 @@ it("破損、CRC不一致、過大サイズを拒否", async () => {
 	);
 	expect(await works.count()).toBe(1);
 });
-it.each(["未対応版", "パス", "不正参照", "型", "重複ID", "画像欠損"])(
-	"%s を含むZIPは先頭作品も追加しない",
-	async (reason) => {
-		const a = create("正常"),
-			b = create("不正");
-		const path = (key: string) => `works/${key}/data.json`;
-		const writer = new ZipWriter(new BlobWriter(), {
-			level: 0,
-			useWebWorkers: false,
-		});
-		const add = (name: string, v: unknown) =>
-			writer.add(
-				name,
-				new Uint8ArrayReader(new TextEncoder().encode(JSON.stringify(v))),
-			);
-		const block = blank(b.id, b.chapters[0].id);
-		if (reason === "不正参照") block.chapter = a.chapters[0].id;
-		if (reason === "重複ID") block.id = a.id;
-		if (reason === "型") Object.assign(b, { show: 1 });
-		if (reason === "画像欠損")
-			b.images.push({
-				workId: b.id,
-				id: id(),
-				name: "画像",
-				width: 1,
-				height: 1,
-				cols: 1,
-				rows: 1,
-			});
-		await add("manifest.json", {
-			formatVersion: reason === "未対応版" ? 6 : 1,
-			exportedAt: new Date().toISOString(),
-			works: [a, b].map((w) => ({
-				id: w.id,
-				path: reason === "パス" ? "../data.json" : path(w.id),
-				assets: [],
-			})),
-		});
-		await add(path(a.id), { work: a, blocks: [] });
-		await add(path(b.id), { work: b, blocks: [block] });
-		await expect(restore(await writer.close())).rejects.toThrow(
-			reason === "未対応版" ? /バージョン/ : /破損/,
+it.each([
+	"未対応版",
+	"パス",
+	"不正参照",
+	"型",
+	"重複ID",
+	"画像欠損",
+	"v5階層",
+	"v6不正な親",
+	"v6別の作品の親",
+])("%s を含むZIPは先頭作品も追加しない", async (reason) => {
+	const a = create("正常"),
+		b = create("不正");
+	const path = (key: string) => `works/${key}/data.json`;
+	const writer = new ZipWriter(new BlobWriter(), {
+		level: 0,
+		useWebWorkers: false,
+	});
+	const add = (name: string, v: unknown) =>
+		writer.add(
+			name,
+			new Uint8ArrayReader(new TextEncoder().encode(JSON.stringify(v))),
 		);
-		expect(await snapshot()).toEqual([[], [], []]);
-	},
-);
+	const block = blank(b.id, b.chapters[0].id);
+	if (reason.startsWith("v")) {
+		const parent = {
+			id: id(),
+			workId: b.id,
+			name: "普段着",
+			type: "表情" as const,
+		};
+		if (reason === "v6別の作品の親")
+			a.categories.push({ ...parent, workId: a.id });
+		else b.categories.push(parent);
+		b.categories.push({
+			...parent,
+			id: id(),
+			name: "通常",
+			parent: reason === "v6不正な親" ? id() : parent.id,
+		});
+	}
+	if (reason === "不正参照") block.chapter = a.chapters[0].id;
+	if (reason === "重複ID") block.id = a.id;
+	if (reason === "型") Object.assign(b, { show: 1 });
+	if (reason === "画像欠損")
+		b.images.push({
+			workId: b.id,
+			id: id(),
+			name: "画像",
+			width: 1,
+			height: 1,
+			cols: 1,
+			rows: 1,
+		});
+	await add("manifest.json", {
+		formatVersion:
+			reason === "未対応版"
+				? 7
+				: reason.startsWith("v")
+					? Number(reason[1])
+					: 1,
+		exportedAt: new Date().toISOString(),
+		works: [a, b].map((w) => ({
+			id: w.id,
+			path: reason === "パス" ? "../data.json" : path(w.id),
+			assets: [],
+		})),
+	});
+	await add(path(a.id), { work: a, blocks: [] });
+	await add(path(b.id), { work: b, blocks: [block] });
+	await expect(restore(await writer.close())).rejects.toThrow(
+		reason === "未対応版" ? /バージョン/ : /破損/,
+	);
+	expect(await snapshot()).toEqual([[], [], []]);
+});
 
 it("作品単位の出力を繰り返し復元しても対象外の作品や復元済みの作品を変更しない", async () => {
 	const source = create("対象"),
@@ -982,4 +1013,285 @@ it("AT-F20 絞り込み並べ替え、同一マスの代表と全コピー・素
 	expect(moveFaces(s.work, [newer, f], 1, 0)).toEqual(w.faces);
 	expect(() => moveVisible(people, [p, third], 0, 1)).toThrow();
 	expect(() => moveFaces(w, [f, w.faces[1]], 1, 0)).toThrow();
+});
+
+it("AT-F21 表情をID指定で更新し位置・代表・本文を保ち、一括操作の最終状態を検査", async () => {
+	const { w, b, image } = await fixture();
+	const f = w.faces[0],
+		p = f.person;
+	const slot = w.presets[0].slots[0];
+	const session = await openWork(w.id, () => {});
+	const changed = registerLayout(
+		w,
+		{
+			cols: 2,
+			rows: 1,
+			slots: [
+				{ ...slot, category: "" },
+				{ ...slot, column: 0 },
+			],
+		},
+		image.id,
+		p,
+		new Map([[1, f]]),
+	);
+	expect(changed.faces[0]).toEqual({ ...f, category: "" });
+	expect(changed.faces[1].id).not.toEqual(f.id);
+	await session.write(changed);
+	const both = new Set(changed.faces.map((x) => x.id));
+	const before = await snapshot();
+	expect(() => categorize(changed, p, both, "")).toThrow(/笑顔.*未分類/);
+	expect(() => categorize(changed, p, both, f.category)).toThrow(/笑顔.*喜/);
+	expect(await snapshot()).toEqual(before);
+	expect(() =>
+		registerLayout(
+			changed,
+			{ cols: 2, rows: 1, slots: [slot] },
+			image.id,
+			p,
+			new Map([[1, f]]),
+		),
+	).toThrow("別画面");
+	const swap = registerLayout(
+		changed,
+		{ cols: 2, rows: 1, slots: [slot, { ...slot, column: 0, category: "" }] },
+		image.id,
+		p,
+		new Map([
+			[1, changed.faces[0]],
+			[0, changed.faces[1]],
+		]),
+	);
+	expect(swap.faces.map((x) => x.id)).toEqual(changed.faces.map((x) => x.id));
+	await session.write({ ...session.work, faces: swap.faces });
+	const plus = registerLayout(
+		session.work,
+		{ cols: 2, rows: 1, slots: [{ ...slot, name: "真顔" }] },
+		image.id,
+		p,
+	);
+	const edited = registerLayout(
+		plus,
+		{ cols: 2, rows: 1, slots: [{ ...slot, name: " 微笑 " }] },
+		image.id,
+		p,
+		new Map([[1, plus.faces[0]]]),
+	);
+	expect(registeredSlots(edited, w.images[0], p).get(1)?.name).toBe("真顔");
+	await session.write(edited);
+	expect((await openWork(w.id, () => {})).work.faces[0]).toEqual({
+		...f,
+		name: "微笑",
+	});
+	expect(await rows.get(b.id)).toEqual(b);
+	expect((await works.get(w.id))?.presets).toEqual(w.presets);
+});
+it("AT-F22 子カテゴリと同名表情、プリセット、ZIP v6・両コピー・整合性とロールバック", async () => {
+	const { w, b } = await fixture(),
+		f = w.faces[0];
+	const root = w.categories[1],
+		other = { ...root, id: id(), name: "戦闘服" },
+		child = { ...root, id: id(), name: "通常", parent: root.id },
+		second = { ...child, id: id(), parent: other.id };
+	const s = await openWork(w.id, () => {});
+	for (const bad of [
+		{ ...child, parent: child.id },
+		{ ...child, parent: w.categories[0].id },
+		{ ...child, parent: id() },
+		{ ...child, type: "人物" as const },
+		{ ...child, parent: second.id },
+	]) {
+		await expect(
+			s.write({ ...w, categories: [...w.categories, other, second, bad] }),
+		).rejects.toThrow("親");
+	}
+	await expect(
+		s.write({
+			...w,
+			categories: [...w.categories, child, { ...child, id: id() }],
+		}),
+	).rejects.toThrow("重複");
+	const updated = {
+		...w,
+		categories: [...w.categories, other, child, second],
+		faces: [
+			f,
+			...[child, second].map((c) => ({ ...f, id: id(), category: c.id })),
+		],
+		presets: [
+			{
+				...w.presets[0],
+				slots: [
+					w.presets[0].slots[0],
+					{ ...w.presets[0].slots[0], category: child.id, column: 0 },
+				],
+			},
+		],
+	};
+	await s.write(updated);
+	const before = await snapshot();
+	const previous = await sizes.get(w.id);
+	expect(previous).toEqual(await recalculate(w.id));
+	const fault = vi.spyOn(sizes, "put").mockRejectedValueOnce(Error("保存失敗"));
+	await expect(
+		s.write(categorize(s.work, f.person, new Set([f.id]), "")),
+	).rejects.toThrow("保存失敗");
+	fault.mockRestore();
+	expect(await snapshot()).toEqual(before);
+	expect(await sizes.get(w.id)).toEqual(previous);
+	const single = await backup(w.id),
+		all = await backup();
+	for (const zip of [single, all])
+		expect(new TextDecoder().decode(await zip.arrayBuffer())).toContain(
+			'"formatVersion":6',
+		);
+	const copies = [
+		await copyWork(w.id, "全", false),
+		await copyWork(w.id, "素材", true),
+		...(await restore(single)),
+		...(await restore(all)).filter((x) => x.faces.length),
+	];
+	expect(copies).toHaveLength(4);
+	for (const x of copies) {
+		expect(x.categories[3].parent).toBe(x.categories[1].id);
+		expect(x.categories[4].parent).toBe(x.categories[2].id);
+		expect(x.presets[0].slots[1].category).toBe(x.categories[3].id);
+		expect(x.faces.map((y) => y.category)).toEqual(
+			[1, 3, 4].map((i) => x.categories[i].id),
+		);
+		expect(x.faces.map((y) => y.name)).toEqual(["笑顔", "笑顔", "笑顔"]);
+		for (const c of updated.categories)
+			expect(JSON.stringify(x)).not.toContain(c.id);
+		const blocks = await rows.where("workId").equals(x.id).toArray();
+		if (x.title === "素材") expect(blocks).toHaveLength(0);
+		else expect(blocks[0].dialogue?.face).toBe(x.faces[0].id);
+	}
+	expect(await rows.get(b.id)).toEqual(b);
+	expect(await works.get(w.id)).toEqual(s.work);
+});
+it("AT-F23 親のみでも異なる所属の同名表情または同名配置があればv6", async () => {
+	const { w } = await fixture();
+	const f = w.faces[0];
+	w.faces.push({ ...f, id: id(), category: "" });
+	await works.put(w);
+	for (const pass of [1, 2]) {
+		const zip = await backup(w.id);
+		expect(new TextDecoder().decode(await zip.arrayBuffer())).toContain(
+			'"formatVersion":6',
+		);
+		const [x] = await restore(zip);
+		expect(x.faces).toHaveLength(pass === 1 ? 2 : 1);
+		if (pass === 1) {
+			w.faces.pop();
+			w.presets[0].slots.push({
+				...w.presets[0].slots[0],
+				column: 0,
+				category: "",
+			});
+			await works.put(w);
+		}
+	}
+});
+
+it("AT-F26 改名後の旧名を個別・混在保存で再利用し、入れ替えても本文参照を維持", async () => {
+	const { w, b, image } = await fixture();
+	const f = w.faces[0],
+		slot = w.presets[0].slots[0];
+	const newSlot = { ...slot, column: 0 };
+	const rename = { ...slot, name: "微笑" };
+	const apply = (
+		work: Work,
+		slots: (typeof slot)[],
+		targets: Map<number, typeof f>,
+	) =>
+		registerLayout(
+			work,
+			{ cols: 2, rows: 1, slots },
+			image.id,
+			f.person,
+			targets,
+		);
+	const edit = new Map([[1, f]]);
+	const renamed = apply(w, [rename], edit);
+	expect(renamed.faces).toEqual([{ ...f, name: "微笑" }]);
+	const separate = apply(renamed, [newSlot], new Map());
+	const mixed = apply(w, [rename, newSlot], edit);
+	for (const next of [separate, mixed]) {
+		expect(next.faces.map((x) => x.name)).toEqual(["微笑", "笑顔"]);
+		expect(next.faces[0].id).toBe(b.dialogue?.face);
+		expect(next.faces[1].id).not.toBe(f.id);
+		const targets = new Map([
+			[1, next.faces[0]],
+			[0, next.faces[1]],
+		]);
+		expect(() => apply(next, [slot], new Map([[1, next.faces[0]]]))).toThrow(
+			/笑顔.*喜/,
+		);
+		expect(() => apply(next, [slot], targets)).toThrow("変更対象");
+		const swapped = apply(next, [slot, { ...newSlot, name: "微笑" }], targets);
+		expect(swapped.faces).toEqual([f, { ...next.faces[1], name: "微笑" }]);
+	}
+	const session = await openWork(w.id, () => {});
+	await session.write(mixed);
+	expect((await works.get(w.id))?.faces).toEqual(mixed.faces);
+	expect(await rows.get(b.id)).toEqual(b);
+	const person = { ...w.people[0], id: id(), name: "ミリア" };
+	const other = registerLayout(
+		{ ...mixed, people: [...w.people, person] },
+		w.presets[0],
+		image.id,
+		person.id,
+	);
+	expect(other.faces.at(-1)?.name).toBe(f.name);
+});
+
+it("AT-F27 カテゴリ改名・所属変更・未使用のみ削除、子・人物・表情・配置の参照を保護", async () => {
+	const { w, b } = await fixture();
+	const [pc, fc] = w.categories;
+	const root = { ...fc, id: id(), name: "普段着" };
+	const another = { ...fc, id: id(), name: "戦闘服" };
+	const work = { ...w, categories: [pc, fc, root, another] };
+	expect(() => changeCategory(work, pc)).toThrow("人物が使用中");
+	expect(() => changeCategory(work, fc)).toThrow("表情が使用中");
+	expect(() => changeCategory({ ...work, faces: [] }, fc)).toThrow(
+		"プリセット",
+	);
+	expect(() =>
+		changeCategory(work, pc, { name: "旅人", parent: root.id }),
+	).toThrow();
+	expect(() =>
+		changeCategory(work, fc, { name: "普段着", parent: "" }),
+	).toThrow("重複");
+	const next = changeCategory(work, fc, { name: "通常", parent: root.id });
+	expect(() => changeCategory(next, root)).toThrow("子カテゴリ");
+	expect(() =>
+		changeCategory(next, root, { name: "服", parent: another.id }),
+	).toThrow();
+	expect(() => changeCategory(next, fc)).toThrow("変更されています");
+	const moved = changeCategory(next, next.categories[3], {
+		name: "通常",
+		parent: another.id,
+	});
+	const final = changeCategory(changeCategory(moved, root), pc, {
+		name: "旅人",
+		parent: "",
+	});
+	const session = await openWork(w.id, () => {});
+	await session.write(final);
+	expect(final.categories).toEqual([
+		{ ...pc, name: "旅人" },
+		another,
+		{ ...fc, name: "通常", parent: another.id },
+	]);
+	expect(final.people).toEqual(w.people);
+	expect(final.presets).toEqual(w.presets);
+	expect(final.faces).toEqual(w.faces);
+	expect(await rows.get(b.id)).toEqual(b);
+	const [copy] = await restore(await backup(w.id));
+	const child = copy.categories.find((c) => c.parent);
+	expect(child?.parent).toBe(
+		copy.categories.find((c) => c.name === "戦闘服")?.id,
+	);
+	expect(copy.faces[0].category).toBe(child?.id);
+	expect(copy.presets[0].slots[0].category).toBe(child?.id);
 });

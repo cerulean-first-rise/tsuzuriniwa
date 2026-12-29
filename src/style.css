@@ -6,6 +6,8 @@ small {
 	color: #576e70;
 	font: 13px / 1.65 system-ui;
 }
+.face-list span,.sheet-editor strong,.strip small {min-width:0;overflow-wrap:anywhere}
+.face-list small,.strip small {margin:0;font-size:12px}
 nav b {
 	flex: 1;
 	text-align: center;
@@ -892,3 +894,23 @@ aside.chapter-alert {
 .person-row strong {font-size:16px}
 .person-row .book-arrow {flex:none}
 .person-form .row {margin-top:16px}
+
+.sheet-editor .grid button {position:relative;padding:2px;min-width:0}
+.grid small[data-state] {
+ position:absolute;right:2px;top:2px;background:white;border-radius:50%;
+ font-size:14px;width:20px;line-height:20px;margin:0;
+}
+.sheet-editor .cell-label {overflow-wrap:anywhere}
+.category-batch {padding:6px 0}
+.bulk-choice {display:flex;align-items:center;gap:10px;text-align:left;margin:0}
+.grid .batch-mark {position:absolute;left:2px;top:2px;background:white;color:var(--selection);font-size:17px;line-height:20px;border-radius:4px}
+.grid small[data-state="入力中"] {color:#ac5200}
+.category-manager .category-entry {
+ display:flex; justify-content:space-between; align-items:center; gap:8px;
+ border:0; background:transparent; text-align:left; min-width:0;
+}
+.category-entry span:first-child {overflow-wrap:anywhere}
+.category-entry span:last-child {flex:none; font-size:13px; font-weight:400}
+.category-children {grid-column:1/-1; margin-left:18px; border-left:2px solid var(--line);min-width:0}
+.category-edit {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;padding:8px 0}
+.category-manager .order-row:has(> .category-children)> .chapter-grip {align-self:start}

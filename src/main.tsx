@@ -48,6 +48,7 @@ function App() {
 	const [locked, lock] = useState(false);
 	const [screen, setScreen] = useState<LibraryScreen>("管理メニュー");
 	const libraryDirty = useRef(false);
+	const [sheetDirty, reportSheet] = useState(false);
 	const scroll = useRef<Partial<Record<LibraryScreen, number>>>({});
 	function navigate(next: LibraryScreen) {
 		scroll.current[screen] = window.scrollY;
@@ -395,7 +396,9 @@ function App() {
 								className={s.status === "保存失敗" ? "danger" : undefined}
 								role="status"
 							>
-								{((page === "作品設定" && locked) || personDirty) &&
+								{((page === "作品設定" && locked) ||
+									personDirty ||
+									(page === "素材" && screen === "表情設定" && sheetDirty)) &&
 								s.status === "保存済み"
 									? "未保存"
 									: s.status}
@@ -481,6 +484,7 @@ function App() {
 								screen={screen}
 								navigate={navigate}
 								dirty={libraryDirty}
+								reportSheet={reportSheet}
 								remember={() => {
 									scroll.current.人物 = window.scrollY;
 								}}

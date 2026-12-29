@@ -120,9 +120,15 @@ test("AT-F06/F10/A02/N06/N09/R04 人物の変更・移動と確定名", async ({
 		el.dispatchEvent(new Event("change", { bubbles: true }));
 	});
 	await tap("画像を登録");
-	await tap("表情を設定");
+	await tap("元画像一覧へ");
+	await expect(
+		p.getByRole("heading", { name: "元画像", exact: true }),
+	).toBeVisible();
+	await expect(p.locator(".grid")).toHaveCount(0);
+	await p.locator(".image-row").last().click();
 	await p.getByLabel("人物を選択").selectOption({ label: "美咲" });
 	for (const name of ["通常", "笑顔", "喜び", "驚き", "悲しみ"]) {
+		if (name !== "通常") await tap("別表情を追加");
 		await p.getByPlaceholder("表情名").fill(name);
 		await tap("表情を登録");
 		await expect(
