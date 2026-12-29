@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { chromium, webkit, expect } from "@playwright/test";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -38,11 +39,25 @@ for (const engine of [chromium, webkit]) {
 				tap(button),
 			]);
 			await download.saveAs(resolve(dir, name));
-			console.log(
-				engine.name(),
-				name,
-				(await readFile(resolve(dir, name))).length,
-			);
+			const bytes = await readFile(resolve(dir, name));
+			console.log(engine.name(), name, bytes.length);
+			await tap("共有");
+			await expect(
+				p.getByText("保存先でファイルを確認してください。"),
+			).toBeVisible();
+			const result = await p.evaluate(async () => {
+				const file = window.lastFile;
+				const digest = await crypto.subtle.digest(
+					"SHA-256",
+					await file.arrayBuffer(),
+				);
+				return [file.name, file.type, Array.from(new Uint8Array(digest))];
+			});
+			expect(result).toEqual([
+				download.suggestedFilename(),
+				name.endsWith(".zip") ? "application/zip" : "text/html",
+				Array.from(createHash("sha256").update(bytes).digest()),
+			]);
 		}
 		try {
 			await p.goto(entry);
@@ -73,11 +88,35 @@ for (const engine of [chromium, webkit]) {
 					),
 				),
 			).toEqual([2, 2]);
+			// Observe the real file context before injecting a share mock. Never open a system target.
+			console.log(
+				engine.name(),
+				"file API",
+				await p.evaluate(() => ({
+					secure: window.isSecureContext,
+					share: typeof navigator.share,
+					canShare: typeof navigator.canShare,
+				})),
+			);
+			await p.evaluate(() => {
+				Object.defineProperties(navigator, {
+					canShare: {
+						value: ({ files }) =>
+							files?.length === 1 && files[0] instanceof File,
+					},
+					share: {
+						value: async ({ files }) => {
+							window.lastFile = files[0];
+						},
+					},
+				});
+			});
 			await p.getByPlaceholder("作品タイトル").fill("合成作品・星の庭");
 			await tap("＋ 作品を作成");
 			await tap("‹ 章一覧");
 			await tap("作品設定");
 			await p.getByAltText("サンプル顔グラ").evaluate((img) => img.decode());
+			await tap("ロゼ");
 			await tap("ゴシック体");
 			await expect(btn("ゴシック体")).toHaveAttribute("aria-pressed", "true");
 			await tap("‹ 章一覧");
@@ -127,6 +166,7 @@ for (const engine of [chromium, webkit]) {
 			await tap("出力作品を開く");
 			const frame = p.frameLocator("dialog iframe");
 			await expect(frame.locator("#title")).toBeVisible();
+			await expect(frame.locator("html")).toHaveAttribute("data-theme", "rose");
 			expect(
 				await frame.locator("#title").evaluate(() => {
 					try {

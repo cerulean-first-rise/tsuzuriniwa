@@ -1,3 +1,4 @@
+import { themeOf } from "./themes";
 import { imageMimePattern } from "./capacity";
 import { originals as allImages } from "./domain";
 import { validateInspections, remapInspections } from "./checks";
@@ -63,6 +64,7 @@ const work = z.strictObject({
 	cover: image.optional(),
 	reading: z
 		.strictObject({
+			theme: z.unknown().transform(themeOf).optional(),
 			font: z.enum(["mincho", "gothic"]),
 			size: z.int().min(minSize).max(maxSize),
 		})
@@ -126,7 +128,7 @@ const block = z.strictObject({
 });
 const data = z.strictObject({ work, blocks: z.array(block) });
 export type Payload = { work: Work; blocks: Block[] };
-export const version = 6;
+export const version = 7;
 // Emit the oldest format that can represent the work without ambiguous names.
 export function needsV6(w: Work) {
 	if (w.categories.some((c) => c.parent)) return true;
@@ -147,6 +149,7 @@ export const manifestSchema = z.strictObject({
 		z.literal(3),
 		z.literal(4),
 		z.literal(5),
+		z.literal(6),
 		z.literal(version),
 	]),
 	exportedAt: z.iso.datetime(),
@@ -172,6 +175,7 @@ export function checked(value: unknown, keys: Set<string>): Payload {
 	const parsed = data.safeParse(value);
 	ensure(parsed.success, "作品データの項目や型が正しくありません");
 	const { work: w, blocks } = parsed.data;
+	if (w.reading?.theme === "standard") delete w.reading.theme;
 	validate(w, blocks);
 	for (const item of [
 		w,

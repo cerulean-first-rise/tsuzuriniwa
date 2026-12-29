@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { type Publication, type Work, id, publication, ensure } from "./domain";
 import { type Session, assets } from "./store";
 import { describeImage } from "./image-import";
+import { themeOf } from "./themes";
 import { Front } from "./story";
 
 export const modes = {
@@ -185,6 +186,7 @@ export function PublicSettings({
 			</div>
 			<small>タイトル画面プレビュー</small>
 			<Front
+				theme={themeOf(w.reading?.theme)}
 				title={current.title}
 				author={current.author}
 				image={<Cover key={w.cover?.id} work={w} />}

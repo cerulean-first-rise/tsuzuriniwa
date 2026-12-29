@@ -1,3 +1,4 @@
+import { FileActions, exportFile, download } from "./file-actions";
 import { standalone } from "./local-files";
 import { previewFrame } from "./preview-frame";
 import { liveQuery } from "dexie";
@@ -6,19 +7,10 @@ import { useEffect, useRef, useState } from "react";
 import { type Session, works, outputs, type Artifact } from "./store";
 import { type Work, ensure, publication } from "./domain";
 import { Cover, modes } from "./public-settings";
+import { themeOf } from "./themes";
 import { Front } from "./story";
 import { amount } from "./capacity";
 
-function download(file: Blob, title: string, extension: string) {
-	const a = document.createElement("a");
-	a.download = title.replace(/[\\/:*?"<>|]/g, "_").slice(0, 60) + extension;
-	a.href = URL.createObjectURL(file);
-	try {
-		a.click();
-	} finally {
-		setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-	}
-}
 function timestamp(value: number) {
 	const d = new Date(value);
 	const pad = (n: number) => String(n).padStart(2, "0");
@@ -53,7 +45,7 @@ export function OutputPanel({
 	const [zip, choose] = useState(false),
 		[message, status] = useState(""),
 		[error, fail] = useState(""),
-		[result, set] = useState<{ file: Blob; work: Work }>();
+		[result, set] = useState<{ file: File; work: Work }>();
 	const busy = useRef(false);
 	const w = s.work,
 		p = publication(w);
@@ -103,7 +95,7 @@ export function OutputPanel({
 			if (action === "download" && !zip && item) {
 				status("HTMLを読み込み中…");
 				const saved = await loadHtml(item.token);
-				download(saved.file, saved.title, ".html");
+				download(exportFile(saved.file, saved.title, "html"));
 				return;
 			}
 			if (action === "delete" && item) {
@@ -122,13 +114,13 @@ export function OutputPanel({
 			await fresh(w);
 			if (action === "download") {
 				ensure(result?.work === w, "再出力してください。");
-				download(result.file, p.title, ".zip");
+				download(result.file);
 			} else {
 				const { publish } = await import("./publish");
 				const file = await publish(w, s.all, zip, status);
 				if (zip) {
 					await fresh(w);
-					set({ file, work: w });
+					set({ file: exportFile(file, p.title, "zip"), work: w });
 				} else {
 					status("HTMLを端末に保存中…");
 					const saved = await replaceHtml(w, file, item?.token);
@@ -154,7 +146,12 @@ export function OutputPanel({
 		<section>
 			<h1>作品出力</h1>
 			<small>閲覧専用です。編集用のバックアップには使えません。</small>
-			<Front title={p.title} author={p.author} image={<Cover work={w} />} />
+			<Front
+				theme={themeOf(w.reading?.theme)}
+				title={p.title}
+				author={p.author}
+				image={<Cover work={w} />}
+			/>
 			<p>
 				{modes[p.mode]}
 				{p.mode === "both" &&
@@ -231,13 +228,11 @@ export function OutputPanel({
 						>
 							{standalone ? "出力作品を開く" : "出力作品を開く ↗"}
 						</button>
-						<button
-							type="button"
-							className="wide"
-							onClick={() => run("download")}
-						>
-							HTMLをダウンロード
-						</button>
+						<FileActions key={item.token} token={item.token}>
+							<button type="button" onClick={() => run("download")}>
+								HTMLをダウンロード
+							</button>
+						</FileActions>
 						<button
 							type="button"
 							className="danger wide"
@@ -253,13 +248,18 @@ export function OutputPanel({
 					</>
 				)}
 				{result && (
-					<button
-						type="button"
-						className="primary wide"
-						onClick={() => run("download")}
+					<FileActions
+						file={result.file}
+						stale={result.work !== w || stored?.updated !== w.updated}
 					>
-						ファイルを保存
-					</button>
+						<button
+							type="button"
+							className="primary"
+							onClick={() => run("download")}
+						>
+							ファイルを保存
+						</button>
+					</FileActions>
 				)}
 			</fieldset>
 		</section>

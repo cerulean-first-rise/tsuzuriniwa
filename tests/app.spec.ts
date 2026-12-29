@@ -3286,6 +3286,23 @@ test("AT-TYPE07 地の文と会話を縦に表示し、名前を切り替えて�
 	}
 	await expect(rows.first().locator(".portrait,.name")).toHaveCount(0);
 	const image = rows.last().locator("img");
+	await image.evaluate((el) => (el as HTMLImageElement).decode());
+	await expect(image).toHaveCSS("width", "68px");
+	await expect(image).toHaveCSS("height", "68px");
+	expect(
+		await image.evaluate((el) => {
+			const img = el as HTMLImageElement;
+			const canvas = document.createElement("canvas");
+			const ctx = canvas.getContext("2d");
+			ctx?.drawImage(img, 0, 0);
+			return [
+				img.naturalWidth,
+				img.naturalHeight,
+				ctx?.getImageData(0, 0, 1, 1).data[3],
+				ctx?.getImageData(120, 120, 1, 1).data[3],
+			];
+		}),
+	).toEqual([240, 240, 0, 253]);
 	await expect
 		.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
 		.toBeGreaterThan(0);
@@ -3392,6 +3409,7 @@ test("AT-OUT02 閲覧専用HTML・静的ZIPの共通表示、しおり、分離�
 	}
 	await tap("‹ 章一覧");
 	await tap("作品設定");
+	await tap("ワインナイト");
 	await tap("ゴシック体");
 	await p.getByLabel("文字サイズ").selectOption("21");
 	await p.getByLabel("読者に名前を表示").click();
@@ -3543,12 +3561,36 @@ test("AT-OUT02 閲覧専用HTML・静的ZIPの共通表示、しおり、分離�
 	await q.setViewportSize({ width: 375, height: 690 });
 	for (const path of ["story.html", "index.html"]) {
 		await q.goto(`${url}books/test/${path}`);
+		await expect(q.locator("html")).toHaveCSS(
+			"background-color",
+			"rgb(33, 24, 32)",
+		);
+		await expect(q.locator(".front button.primary")).toHaveCSS(
+			"background-color",
+			"rgb(120, 56, 73)",
+		);
 		await btn("最初から読む").tap();
+		await expect(q.locator("#one .text")).toHaveCSS(
+			"color",
+			"rgb(243, 228, 230)",
+		);
 		await expect(q.locator("#one .text")).toHaveCSS(
 			"font-family",
 			/綴り庭ゴシック/,
 		);
 		await btn("スクロール表示").tap();
+		await expect(q.locator("#jump")).toHaveCSS(
+			"background-color",
+			"rgb(53, 36, 46)",
+		);
+		await expect(q.locator("#book .chapter-link")).toHaveCSS(
+			"color",
+			"rgb(243, 228, 230)",
+		);
+		await expect(q.locator("#book .text").first()).toHaveCSS(
+			"color",
+			"rgb(243, 228, 230)",
+		);
 		const paper = q.locator("#paper");
 		if (browserName === "chromium") {
 			const touch = await q.context().newCDPSession(q);
@@ -4290,8 +4332,17 @@ test("AT-OUT04 保存済みHTMLを隔離して開き、位置を復元。編集�
 	await q.close();
 	await p.reload();
 	await p.locator(".book .link").click();
+	await tap("作品設定");
+	await tap("ロゼ");
+	await tap("‹ 章一覧");
 	await tap("作品出力");
+	await expect(p.getByText(/未反映/)).toBeVisible();
+	expect((await download()).equals(original)).toBe(true);
 	const again = await open();
+	await expect(again.frame.locator("html")).toHaveCSS(
+		"background-color",
+		"rgb(248, 246, 239)",
+	);
 	await again.frame.locator("#resume").click();
 	await expect(again.frame.locator("#location")).toContainText("2 / 3");
 	await expect(again.frame.locator("#book")).toBeVisible();
@@ -4327,6 +4378,16 @@ test("AT-OUT04 保存済みHTMLを隔離して開き、位置を復元。編集�
 	await expect(p.getByText(/未反映/)).toHaveCount(0, { timeout: 15000 });
 	expect((await download()).toString().includes("改訂した文章")).toBe(true);
 	const next = await open();
+	await expect(next.frame.locator("html")).toHaveCSS(
+		"background-color",
+		"rgb(243, 229, 231)",
+	);
+	await next.frame.locator("#title [data-list]").click();
+	await expect(next.frame.locator("#index [data-start]").first()).toHaveCSS(
+		"color",
+		"rgb(80, 50, 61)",
+	);
+	await next.frame.locator("#index [data-home]").click();
 	await expect(next.frame.locator("#resume")).toBeHidden();
 	await next.q.close();
 	p.once("dialog", (d) => d.accept());
@@ -4829,4 +4890,76 @@ test("AT-F29 320px カテゴリ階層一覧、改名、所属と削除、使用�
 		"戦闘服",
 		"戦闘服 / 朝",
 	]);
+});
+
+test("AT-THEME01 4配色の保存と組版、設定・読者・編集の分離", async ({
+	page: p,
+}) => {
+	const { create, tap, btn, paste } = ui(p);
+	await p.setViewportSize({ width: 320, height: 740 });
+	await create();
+	await tap("作品設定");
+	await expect(btn("標準")).toHaveAttribute("aria-pressed", "true");
+	await expect(p.locator(".reading-example .text").first()).toHaveCSS(
+		"font-family",
+		/綴り庭明朝/,
+	);
+	const sample = ".reading-example .story:last-child";
+	const original = await readingLayout(p, sample);
+	const height = await p.locator(sample).evaluate((e) => e.clientHeight);
+	for (const [label, ink, name] of [
+		["ワインナイト", "rgb(243, 228, 230)", "rgb(220, 164, 175)"],
+		["ロゼ", "rgb(80, 50, 61)", "rgb(147, 75, 97)"],
+		["標準", "rgb(35, 61, 64)", "rgb(25, 70, 71)"],
+		["ノワール", "rgb(234, 230, 223)", "rgb(209, 183, 140)"],
+	]) {
+		await tap(label);
+		await expect(btn(label)).toHaveAttribute("aria-pressed", "true");
+		await expect(p.getByRole("status")).toHaveText("保存済み");
+		for (const row of await p.locator(".reading-example .text").all())
+			await expect(row).toHaveCSS("color", ink);
+		await expect(p.locator(".reading-example .name")).toHaveCSS("color", name);
+		await expect(p.locator("html")).toHaveCSS(
+			"background-color",
+			"rgb(248, 246, 239)",
+		);
+		expect(await readingLayout(p, sample)).toEqual(original);
+		expect(await p.locator(sample).evaluate((e) => e.clientHeight)).toBe(
+			height,
+		);
+		expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(
+			320,
+		);
+	}
+	await p.reload();
+	await p.locator(".book .link").click();
+	await tap("作品設定");
+	await expect(btn("ノワール")).toHaveAttribute("aria-pressed", "true");
+	await tap("‹ 章一覧");
+	await p.locator(".chapter-card .link").click();
+	await paste("夜の庭\n「星だ」");
+	const card = p.locator("article").first();
+	const before = await card.evaluate(
+		(e) => getComputedStyle(e).backgroundColor,
+	);
+	await tap("読者画面");
+	await expect(p.locator("html")).toHaveCSS(
+		"background-color",
+		"rgb(24, 28, 34)",
+	);
+	await expect(p.locator(".reader .primary")).toHaveCSS(
+		"background-color",
+		"rgb(56, 62, 72)",
+	);
+	await tap("スクロール表示");
+	await expect(p.locator(".paper .text").last()).toHaveCSS(
+		"color",
+		"rgb(234, 230, 223)",
+	);
+	await tap("‹ 編集に戻る");
+	await expect(card).toHaveCSS("background-color", before);
+	await expect(p.locator("html")).toHaveCSS(
+		"background-color",
+		"rgb(248, 246, 239)",
+	);
 });

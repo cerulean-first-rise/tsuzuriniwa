@@ -1,3 +1,4 @@
+import { themes, themeNames, themeOf } from "./themes";
 import { localFile } from "./local-files";
 import { useEffect, useState } from "react";
 import type { Session } from "./store";
@@ -82,7 +83,12 @@ export function Settings({
 }) {
 	const current = s.work.reading ?? defaultReading;
 	function save(next: Reading) {
-		if (current.font === next.font && current.size === next.size) return;
+		if (
+			current.font === next.font &&
+			current.size === next.size &&
+			themeOf(current.theme) === themeOf(next.theme)
+		)
+			return;
 		void s.run(() => s.write({ ...s.work, reading: next }));
 	}
 	return (
@@ -128,9 +134,38 @@ export function Settings({
 					/>
 					読者に名前を表示
 				</label>
+				<fieldset className="font-options theme-options">
+					<legend>配色テーマ</legend>
+					{themes.map((theme) => {
+						const selected = themeOf(current.theme) === theme;
+						return (
+							<button
+								key={theme}
+								type="button"
+								aria-pressed={selected}
+								onClick={() =>
+									save({
+										font: current.font,
+										size: current.size,
+										...(theme === "standard" ? {} : { theme }),
+									})
+								}
+							>
+								<span
+									className="theme-sample"
+									data-theme={theme}
+									aria-hidden="true"
+								>
+									{selected ? "✓" : "あ"}
+								</span>
+								{themeNames[theme]}
+							</button>
+						);
+					})}
+				</fieldset>
 			</div>
 			<small>本文プレビュー{loading && "（書体を読み込み中）"}</small>
-			<div className="reading-example">
+			<div className="reading-example" data-theme={themeOf(current.theme)}>
 				<small>地の文</small>
 				<StoryBody>
 					<Text raw="　風が吹くと、庭の｜木漏《こも》れ日が《《ゆっくり》》と揺れた。" />
@@ -141,9 +176,9 @@ export function Settings({
 					portrait={
 						<span className="portrait">
 							<img
-								src={localFile("/sample-portrait.svg")}
-								width="120"
-								height="120"
+								src={localFile("/sample-portrait.webp")}
+								width="240"
+								height="240"
 								alt="サンプル顔グラ"
 							/>
 						</span>

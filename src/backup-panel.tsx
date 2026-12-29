@@ -1,5 +1,6 @@
 import { standalone } from "./local-files";
-import { useRef, useState, useEffect } from "react";
+import { FileActions, exportFile, download } from "./file-actions";
+import { useRef, useState } from "react";
 import type { Work } from "./domain";
 import { backup, restore } from "./backup";
 
@@ -15,20 +16,14 @@ export function BackupPanel({
 	const [target, select] = useState("");
 	const input = useRef<HTMLInputElement>(null);
 	const [file, choose] = useState<File>();
-	const [url, setUrl] = useState("");
+	const [archive, setArchive] = useState<File>();
 	const [restoring, setRestoring] = useState(false);
 	const [message, status] = useState("");
 	const [error, fail] = useState("");
-	useEffect(
-		() => () => {
-			if (url) URL.revokeObjectURL(url);
-		},
-		[url],
-	);
 	function clear() {
 		fail("");
 		status("");
-		setUrl("");
+		setArchive(undefined);
 	}
 	async function run(source?: File) {
 		clear();
@@ -45,8 +40,12 @@ export function BackupPanel({
 					`${added.length}作品を新しく追加しました。既存作品はそのままです。`,
 				);
 			} else {
-				setUrl(URL.createObjectURL(await backup(target)));
-				status("ZIPを作成しました。下のボタンから端末に保存してください。");
+				setArchive(
+					exportFile(await backup(target), `tsuzuriniwa-${Date.now()}`, "zip"),
+				);
+				status(
+					"ZIPを作成しました。端末内に残すには「このiPhone内」を選んでください。",
+				);
 			}
 		} catch (e) {
 			status("");
@@ -98,26 +97,21 @@ export function BackupPanel({
 				</>
 			)}
 			{!restoring && notice}
-			{url && (
+			{archive && (
 				<>
-					<button
-						type="button"
-						className="primary wide"
-						onClick={() => {
-							const a = document.createElement("a");
-							a.href = url;
-							a.download = `tsuzuriniwa-${Date.now()}.zip`;
-							document.body.append(a);
-							a.click();
-							a.remove();
-						}}
-					>
-						ZIPを保存
-					</button>
+					<FileActions file={archive}>
+						<button
+							type="button"
+							className="primary"
+							onClick={() => download(archive)}
+						>
+							ZIPを保存
+						</button>
+					</FileActions>
 					<small>
 						{standalone
 							? "「ファイル」でZIPを確認してください。保存できない場合は、このビューアでの制作を始めないでください。"
-							: "Safariでダウンロード後、「ファイル」でZIPを確認してください。端末内だけに保存する場合は、先にダウンロード先を「このiPhone内」に設定してください。"}
+							: "保存後は「ファイル」でZIPを確認してください。"}
 					</small>
 				</>
 			)}

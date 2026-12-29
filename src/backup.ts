@@ -84,7 +84,9 @@ export async function backup(key = "") {
 				},
 				keys,
 			);
-			if (needsV6(w)) manifest.formatVersion = version;
+			if (payload.work.reading?.theme) manifest.formatVersion = version;
+			else if (needsV6(w) && manifest.formatVersion < 6)
+				manifest.formatVersion = 6;
 			else if (w.faces.some((f) => f.secondary) && manifest.formatVersion < 5)
 				manifest.formatVersion = 5;
 			else if ((w.publication || w.cover) && manifest.formatVersion < 4)
@@ -202,6 +204,7 @@ async function unpack(file: Blob) {
 				raw.formatVersion === 3 ||
 				raw.formatVersion === 4 ||
 				raw.formatVersion === 5 ||
+				raw.formatVersion === 6 ||
 				raw.formatVersion === version,
 			unsupported,
 		);
@@ -215,7 +218,8 @@ async function unpack(file: Blob) {
 			const payload = checked(await json(item.path, limits.json), keys);
 			const w = payload.work;
 			ensure(
-				(raw.formatVersion === version || !needsV6(w)) &&
+				(raw.formatVersion >= 6 || !needsV6(w)) &&
+					(raw.formatVersion >= 7 || !w.reading?.theme) &&
 					(raw.formatVersion >= 5 || !w.faces.some((f) => f.secondary)),
 				invalid,
 			);
