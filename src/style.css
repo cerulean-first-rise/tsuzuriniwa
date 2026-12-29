@@ -1,6 +1,7 @@
 @import "./fonts.css";
 @import "./story.css";
 @import "./controls.css";
+@import "./themes.css";
 small {
 	display: block;
 	color: #576e70;
@@ -914,3 +915,22 @@ aside.chapter-alert {
 .category-children {grid-column:1/-1; margin-left:18px; border-left:2px solid var(--line);min-width:0}
 .category-edit {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;padding:8px 0}
 .category-manager .order-row:has(> .category-children)> .chapter-grip {align-self:start}
+
+.theme-options {
+ margin: 10px 0 0;
+}
+.reading-settings .theme-options button {
+ display:flex;
+ align-items:center;
+ gap:4px;
+ padding-inline:4px;
+ font-size:13px;
+}
+.theme-sample {
+ flex:none;
+ width:24px;
+ border-radius:5px;
+ background:#f8f6ef;
+ color:#233d40;
+ box-shadow: inset 0 0 0 1px #8886;
+}

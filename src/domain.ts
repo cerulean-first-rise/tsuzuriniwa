@@ -56,7 +56,11 @@ export type Preset = Entry & {
 };
 export const minSize = 14,
 	maxSize = 26;
-export type Reading = { font: "mincho" | "gothic"; size: number };
+export type Reading = {
+	theme?: import("./themes").Theme;
+	font: "mincho" | "gothic";
+	size: number;
+};
 export const defaultReading: Reading = { font: "mincho", size: 19 };
 export type Publication = {
 	title: string;

@@ -78,6 +78,7 @@ for (const engine of [chromium, webkit]) {
 			await tap("‹ 章一覧");
 			await tap("作品設定");
 			await p.getByAltText("サンプル顔グラ").evaluate((img) => img.decode());
+			await tap("ロゼ");
 			await tap("ゴシック体");
 			await expect(btn("ゴシック体")).toHaveAttribute("aria-pressed", "true");
 			await tap("‹ 章一覧");
@@ -127,6 +128,7 @@ for (const engine of [chromium, webkit]) {
 			await tap("出力作品を開く");
 			const frame = p.frameLocator("dialog iframe");
 			await expect(frame.locator("#title")).toBeVisible();
+			await expect(frame.locator("html")).toHaveAttribute("data-theme", "rose");
 			expect(
 				await frame.locator("#title").evaluate(() => {
 					try {

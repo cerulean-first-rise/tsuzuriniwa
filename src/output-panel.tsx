@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Session, works, outputs, type Artifact } from "./store";
 import { type Work, ensure, publication } from "./domain";
 import { Cover, modes } from "./public-settings";
+import { themeOf } from "./themes";
 import { Front } from "./story";
 import { amount } from "./capacity";
 
@@ -154,7 +155,12 @@ export function OutputPanel({
 		<section>
 			<h1>作品出力</h1>
 			<small>閲覧専用です。編集用のバックアップには使えません。</small>
-			<Front title={p.title} author={p.author} image={<Cover work={w} />} />
+			<Front
+				theme={themeOf(w.reading?.theme)}
+				title={p.title}
+				author={p.author}
+				image={<Cover work={w} />}
+			/>
 			<p>
 				{modes[p.mode]}
 				{p.mode === "both" &&
