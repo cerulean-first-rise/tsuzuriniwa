@@ -3286,6 +3286,23 @@ test("AT-TYPE07 地の文と会話を縦に表示し、名前を切り替えて�
 	}
 	await expect(rows.first().locator(".portrait,.name")).toHaveCount(0);
 	const image = rows.last().locator("img");
+	await image.evaluate((el) => (el as HTMLImageElement).decode());
+	await expect(image).toHaveCSS("width", "68px");
+	await expect(image).toHaveCSS("height", "68px");
+	expect(
+		await image.evaluate((el) => {
+			const img = el as HTMLImageElement;
+			const canvas = document.createElement("canvas");
+			const ctx = canvas.getContext("2d");
+			ctx?.drawImage(img, 0, 0);
+			return [
+				img.naturalWidth,
+				img.naturalHeight,
+				ctx?.getImageData(0, 0, 1, 1).data[3],
+				ctx?.getImageData(120, 120, 1, 1).data[3],
+			];
+		}),
+	).toEqual([240, 240, 0, 253]);
 	await expect
 		.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
 		.toBeGreaterThan(0);

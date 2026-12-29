@@ -176,9 +176,9 @@ export function Settings({
 					portrait={
 						<span className="portrait">
 							<img
-								src={localFile("/sample-portrait.svg")}
-								width="120"
-								height="120"
+								src={localFile("/sample-portrait.webp")}
+								width="240"
+								height="240"
 								alt="サンプル顔グラ"
 							/>
 						</span>

@@ -46,9 +46,9 @@ for (const name of await readdir("public/fonts")) {
 	} else if (name.endsWith(".txt"))
 		files[path] = await readFile(`public${path}`, "utf8");
 }
-files["/sample-portrait.svg"] =
-	"data:image/svg+xml;base64," +
-	(await readFile("public/sample-portrait.svg", "base64"));
+files["/sample-portrait.webp"] =
+	"data:image/webp;base64," +
+	(await readFile("public/sample-portrait.webp", "base64"));
 const sheet = String(css.source);
 for (const [, ref] of sheet.matchAll(/url\(\s*["']?([^"')]+)/g)) {
 	if (!ref.startsWith("data:") && !Object.hasOwn(files, ref))
