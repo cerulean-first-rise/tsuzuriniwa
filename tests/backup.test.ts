@@ -247,7 +247,7 @@ it.each([
 	await add("manifest.json", {
 		formatVersion:
 			reason === "未対応版"
-				? 7
+				? 8
 				: reason.startsWith("v")
 					? Number(reason[1])
 					: 1,
@@ -1294,4 +1294,40 @@ it("AT-F27 カテゴリ改名・所属変更・未使用のみ削除、子・人
 	);
 	expect(copy.faces[0].category).toBe(child?.id);
 	expect(copy.presets[0].slots[0].category).toBe(child?.id);
+});
+
+import { themeOf } from "../src/themes";
+import { checked } from "../src/archive-data";
+
+it("AT-THEME02 テーマの両コピー・ZIP・旧作品と未知値の安全な復帰", async () => {
+	const { s } = await checkedChapter();
+	const old = await backup(s.work.id);
+	expect(themeOf((await restore(old))[0].reading?.theme)).toBe("standard");
+	const reading = { font: "mincho", size: 19, theme: "wine-night" } as const;
+	await s.write({ ...s.work, reading });
+	const zip = await backup(s.work.id);
+	expect(new TextDecoder().decode(await zip.arrayBuffer())).toContain(
+		'"formatVersion":7',
+	);
+	for (const w of [
+		await copyWork(s.work.id, "全", false),
+		await copyWork(s.work.id, "素材", true),
+		...(await restore(zip)),
+	])
+		expect(w.reading).toEqual(reading);
+	expect(
+		(await restore(await backup())).filter(
+			(w) => w.reading?.theme === "wine-night",
+		),
+	).toHaveLength(4);
+	const unknown = checked(
+		{
+			work: { ...s.work, reading: { ...reading, theme: '"><script>' } },
+			blocks: s.all,
+		},
+		new Set(),
+	);
+	expect(themeOf(unknown.work.reading?.theme)).toBe("standard");
+	expect(unknown.work.reading).toEqual({ font: "mincho", size: 19 });
+	expect((await works.get(s.work.id))?.reading).toEqual(reading);
 });

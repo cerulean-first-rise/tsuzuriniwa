@@ -1,3 +1,4 @@
+import { localFile, standalone } from "./local-files";
 import { renderToStaticMarkup } from "react-dom/server.browser";
 import {
 	BlobReader,
@@ -18,6 +19,8 @@ import {
 } from "./domain";
 import fontCSS from "./fonts.css?raw";
 import storyCSS from "./story.css?raw";
+import { themeOf } from "./themes";
+import themeCSS from "./themes.css?raw";
 import viewerCSS from "./viewer.css?raw";
 import viewer from "./viewer.js?raw";
 
@@ -30,6 +33,18 @@ function dataURL(blob: Blob): Promise<string> {
 	});
 }
 async function resource(path: string) {
+	if (standalone) {
+		const value = localFile(`/fonts/${path}`);
+		if (path.endsWith(".txt")) return new Blob([value]);
+		return new Blob(
+			[
+				Uint8Array.from(atob(value.slice(value.indexOf(",") + 1)), (c) =>
+					c.charCodeAt(0),
+				),
+			],
+			{ type: "font/woff2" },
+		);
+	}
 	const abort = new AbortController();
 	const timer = setTimeout(() => abort.abort(), 30000);
 	try {
@@ -221,6 +236,7 @@ export async function publish(
 	css +=
 		storyCSS +
 		viewerCSS +
+		themeCSS +
 		":root{--reading-size:" +
 		reading.size +
 		"px;--reading-font:" +
@@ -366,7 +382,8 @@ export async function publish(
 		? ""
 		: renderToStaticMarkup(<pre hidden>{`${notice}\n${terms}`}</pre>);
 	const html =
-		'<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="data:,">' +
+		`<!doctype html><html lang="ja" data-theme="${themeOf(reading.theme)}">` +
+		'<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="data:,">' +
 		renderToStaticMarkup(<title>{p.title}</title>) +
 		tag +
 		"</head><body>" +

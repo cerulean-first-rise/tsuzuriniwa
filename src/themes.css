@@ -1,0 +1,82 @@
+/* The standard palette inherits the original author/reader styles. */
+[data-theme="wine-night"] {
+	--paper-bg: #211820;
+	--paper-text: #f3e4e6;
+	--speaker: #dca4af;
+	--caption: #c8a0aa;
+	--rule: #513640;
+	--major: #783849;
+	--major-text: #fff4f5;
+	--major-edge: #b87384;
+	--panel: #35242e;
+}
+[data-theme="rose"] {
+	--paper-bg: #f3e5e7;
+	--paper-text: #50323d;
+	--speaker: #934b61;
+	--caption: #805461;
+	--rule: #dcc3c9;
+	--major: #934b61;
+	--major-text: #ffffff;
+	--major-edge: #934b61;
+	--panel: #fff6f7;
+}
+[data-theme="noir"] {
+	--paper-bg: #181c22;
+	--paper-text: #eae6df;
+	--speaker: #d1b78c;
+	--caption: #a6abb5;
+	--rule: #41454d;
+	--major: #383e48;
+	--major-text: #eae6df;
+	--major-edge: #797f89;
+	--panel: #252a32;
+}
+[data-theme]:not([data-theme="standard"]) {
+	background-color: var(--paper-bg);
+	color: var(--paper-text);
+	border-color: var(--rule);
+	--line: var(--rule);
+	--ink: var(--speaker);
+}
+[data-theme]:not([data-theme="standard"]) :is(.front, h1, h2, .reading, .text) {
+	color: var(--paper-text);
+}
+[data-theme]:not([data-theme="standard"])
+	:where(small, .front p, #location, .end) {
+	color: var(--caption);
+}
+[data-theme]:not([data-theme="standard"]) .story + .story {
+	border-color: var(--rule);
+}
+[data-theme]:not([data-theme="standard"]) :is(#notice, #jump),
+[data-theme]:not([data-theme="standard"]) button:where(:not(.link)) {
+	background: var(--panel);
+	border-color: var(--caption);
+	color: var(--paper-text);
+	box-shadow: none;
+}
+[data-theme]:not([data-theme="standard"]) button.primary {
+	background: var(--major);
+	color: var(--major-text);
+	border-color: var(--major-edge);
+}
+[data-theme]:not([data-theme="standard"]) button.primary small {
+	color: inherit;
+}
+[data-theme]:not([data-theme="standard"]) button:disabled {
+	background: var(--paper-bg);
+	color: var(--caption);
+	border: 1px dashed var(--caption);
+}
+[data-theme]:not([data-theme="standard"]) button:not(:disabled):active {
+	box-shadow: inset 0 0 0 2px currentColor;
+	filter: none;
+}
+[data-theme]:not([data-theme="standard"]) :focus-visible {
+	outline: 3px solid var(--speaker);
+	outline-offset: -3px;
+}
+[data-theme]:not([data-theme="standard"]) #jump input:not([hidden]) {
+	accent-color: var(--speaker);
+}

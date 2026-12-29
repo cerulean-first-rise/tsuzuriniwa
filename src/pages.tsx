@@ -1,3 +1,4 @@
+import { themeOf } from "./themes";
 import { Text, StoryBody } from "./story";
 import { BlockNav, type BlockNavHandle } from "./block-nav";
 import {
@@ -887,6 +888,13 @@ export function Reader({ s, back }: { s: Session; back: () => void }) {
 			el.removeEventListener("scroll", check);
 		};
 	}, [scroll, current]);
+	const theme = themeOf(s.work.reading?.theme);
+	useLayoutEffect(() => {
+		document.documentElement.dataset.theme = theme;
+		return () => {
+			delete document.documentElement.dataset.theme;
+		};
+	}, [theme]);
 	return (
 		<div className="reader">
 			<div className="row">

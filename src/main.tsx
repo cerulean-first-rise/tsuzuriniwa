@@ -1,3 +1,4 @@
+import { standalone } from "./local-files";
 import { type PersonDraft, personChanged } from "./person-editor";
 import { OutputPanel } from "./output-panel";
 import { Settings, useReadingFont, readingStyle } from "./reading";
@@ -189,7 +190,7 @@ function App() {
 						<i>綴</i>綴り庭<small>ノベル制作室</small>
 					</header>
 					<div className="hero">
-						<small>MY LIBRARY</small>
+						<small>{standalone ? "ローカル版" : "MY LIBRARY"}</small>
 						<h1>作品棚</h1>
 						<span>{items?.length ?? 0} 作品</span>
 					</div>
@@ -332,7 +333,9 @@ function App() {
 								</p>
 							)}
 							<small>
-								検証版 · このブラウザ内に保存します。
+								{standalone
+									? "作品はビューアの保存領域に保存されます。HTMLファイルには書き込まれません。"
+									: "検証版 · このブラウザ内に保存します。"}
 								<br />
 								大切な作品は定期的にZIPで保存してください。
 							</small>

@@ -128,9 +128,15 @@
 		if (saved?.i === current && saved.mode === mode) return;
 		saved = { i: current, mode, chapter };
 		try {
-			if (preview)
-				window.parent.postMessage(saved, new URL(location.href).origin);
-			else localStorage.setItem(key, JSON.stringify(saved));
+			if (preview) {
+				// file-backed Blob URLs can have an opaque origin. Only send the
+				// bookmark (indices and mode) to the embedding window.
+				const origin = new URL(location.href).origin;
+				window.parent.postMessage(
+					saved,
+					origin === "null" || origin === "file://" ? "*" : origin,
+				);
+			} else localStorage.setItem(key, JSON.stringify(saved));
 		} catch {}
 	}
 	function home() {
