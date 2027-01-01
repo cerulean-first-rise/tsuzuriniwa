@@ -118,7 +118,8 @@ h2,
 .privacy-notice p {
 	margin: 3px 0 0;
 }
-.privacy-notice a {
+.privacy-notice a,
+.feedback-link a {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
@@ -127,6 +128,10 @@ h2,
 	font-weight: 650;
 	text-decoration: underline;
 	text-underline-offset: 3px;
+}
+.feedback-link {
+	text-align: right;
+	font-size: 13px;
 }
 .empty {
 	text-align: center;

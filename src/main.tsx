@@ -207,6 +207,17 @@ function App() {
 							データの保存について詳しく知る <span aria-hidden="true">↗</span>
 						</a>
 					</section>
+					{!standalone && (
+						<div className="feedback-link">
+							<a
+								href="https://docs.google.com/forms/d/e/1FAIpQLSepanCoNitjNaMBDu56_hMZrhSgz9aLWMiPzvffem5buDIIKw/viewform?usp=header"
+								target="_blank"
+								rel="noopener noreferrer"
+							>
+								ご意見・ご要望（目安箱） <span aria-hidden="true">↗</span>
+							</a>
+						</div>
+					)}
 					{deletion && (
 						<Removal
 							{...deletion}
