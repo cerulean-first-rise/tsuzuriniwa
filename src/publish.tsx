@@ -48,7 +48,7 @@ async function resource(path: string) {
 	const abort = new AbortController();
 	const timer = setTimeout(() => abort.abort(), 30000);
 	try {
-		const response = await fetch(`/fonts/${path}`, {
+		const response = await fetch(localFile(`/fonts/${path}`), {
 			mode: "same-origin",
 			redirect: "error",
 			signal: abort.signal,

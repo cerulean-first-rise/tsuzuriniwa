@@ -1,6 +1,8 @@
 import { Buffer } from "node:buffer";
 import { test, expect, type Page } from "@playwright/test";
-const url = "http://127.0.0.1:4174/";
+const url = process.env.TSUZURI_PAGES_TEST
+	? "http://127.0.0.1:4174/novel-game-engine/"
+	: "http://127.0.0.1:4174/";
 const F1 =
 	"扉が開いた。\n\n  「おはよう」\n彼女はこちらを見た。\n「今日は出かけよう」";
 const F2 =
