@@ -102,6 +102,32 @@ h2,
 .hero span {
 	font-size: 14px;
 }
+.privacy-notice {
+	margin-top: 12px;
+	padding: 11px 12px 0;
+	border: 1px solid #ceded3;
+	border-radius: 10px;
+	background: #eaf3ec;
+	color: #355e50;
+	font-size: 14px;
+	line-height: 1.6;
+}
+.privacy-notice strong {
+	font-size: 15px;
+}
+.privacy-notice p {
+	margin: 3px 0 0;
+}
+.privacy-notice a {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 44px;
+	color: #255c54;
+	font-weight: 650;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
 .empty {
 	text-align: center;
 	font-size: 14px;

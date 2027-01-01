@@ -4965,3 +4965,56 @@ test("AT-THEME01 4配色の保存と組版、設定・読者・編集の分離",
 		"rgb(248, 246, 239)",
 	);
 });
+
+test("AT-UI05 作品棚だけに保存案内を表示し、共通ページは別タブで開く", async ({
+	page: p,
+	context,
+}) => {
+	const href = "https://cerulean-first-rise.github.io/privacy/";
+	const notice = p.getByRole("region", { name: "データの保存について" });
+	const link = notice.getByRole("link", {
+		name: "データの保存について詳しく知る",
+		exact: true,
+	});
+	await context.route(href, (r) =>
+		r.fulfill({ contentType: "text/html", body: "<title>保存案内</title>" }),
+	);
+	await expect(notice.locator("strong")).toHaveText(
+		"あなたの創作は、あなただけのもの。",
+	);
+	await expect(notice.locator("p")).toHaveText(
+		"作成したデータは運営者に送信されず、お使いの端末に保存されます。大切なデータは、こまめにバックアップしましょう。",
+	);
+	for (const width of [320, 390]) {
+		await p.setViewportSize({ width, height: 740 });
+		await expect(link).toBeInViewport();
+		expect(
+			await link.evaluate((a) => a.getBoundingClientRect().height),
+		).toBeGreaterThanOrEqual(44);
+		expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(
+			width,
+		);
+	}
+	await expect(link).toHaveAttribute("href", href);
+	const [info] = await Promise.all([context.waitForEvent("page"), link.tap()]);
+	await expect(info).toHaveURL(href);
+	expect(
+		await info.evaluate(
+			() => window.opener === null && document.referrer === "",
+		),
+	).toBe(true);
+	await info.close();
+	const { create, tap, paste } = ui(p);
+	await create();
+	await expect(notice).toHaveCount(0);
+	await p.locator(".chapter-card .link").click();
+	await paste("静かな庭。");
+	await expect(notice).toHaveCount(0);
+	await tap("読者画面");
+	await expect(p.locator(".reader")).toBeVisible();
+	await expect(notice).toHaveCount(0);
+	await tap("‹ 編集に戻る");
+	await tap("‹ 章一覧");
+	await tap("‹ 作品棚");
+	await expect(notice).toBeVisible();
+});

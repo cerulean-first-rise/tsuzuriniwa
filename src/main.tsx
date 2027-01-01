@@ -194,6 +194,19 @@ function App() {
 						<h1>作品棚</h1>
 						<span>{items?.length ?? 0} 作品</span>
 					</div>
+					<section className="privacy-notice" aria-label="データの保存について">
+						<strong>あなたの創作は、あなただけのもの。</strong>
+						<p>
+							作成したデータは運営者に送信されず、お使いの端末に保存されます。大切なデータは、こまめにバックアップしましょう。
+						</p>
+						<a
+							href="https://cerulean-first-rise.github.io/privacy/"
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							データの保存について詳しく知る <span aria-hidden="true">↗</span>
+						</a>
+					</section>
 					{deletion && (
 						<Removal
 							{...deletion}
