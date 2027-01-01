@@ -6,7 +6,7 @@ const files: Record<string, string> = standalone
 	: {};
 
 export function localFile(path: string): string {
-	if (!standalone) return path;
+	if (!standalone) return `${import.meta.env.BASE_URL}${path.slice(1)}`;
 	if (!Object.hasOwn(files, path))
 		throw Error(`同梱ファイルがありません。${path}`);
 	return files[path];

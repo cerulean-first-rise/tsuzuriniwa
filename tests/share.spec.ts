@@ -2,7 +2,9 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 
-const url = "http://127.0.0.1:4174/";
+const url = process.env.TSUZURI_PAGES_TEST
+	? "http://127.0.0.1:4174/novel-game-engine/"
+	: "http://127.0.0.1:4174/";
 const button = (p: Page, name: string) =>
 	p.getByRole("button", { name, exact: true });
 const tap = (p: Page, name: string) => button(p, name).tap();
