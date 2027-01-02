@@ -693,6 +693,75 @@ export function categoryInUse(w: Work, key: string) {
 		return "プリセットが使用中です";
 	return "";
 }
+// Walk in display order. A selected ancestor already carries its entire branch.
+export function categoryMovePlan(w: Work, selected: ReadonlySet<string>) {
+	const tree = categoryTree(w.categories.filter((c) => c.type === "表情"));
+	const roots: Category[] = [];
+	const covered = new Set<string>();
+	const available = new Map<string, number>();
+	let height = 0;
+	function visit(key: string, depth: number, inside: number) {
+		for (const c of tree.get(key) ?? []) {
+			const moving = selected.has(c.id);
+			if (!inside && moving) roots.push(c);
+			const level = inside ? inside + 1 : moving ? 1 : 0;
+			if (level) {
+				covered.add(c.id);
+				height = Math.max(height, level);
+			} else available.set(c.id, depth);
+			visit(c.id, depth + 1, level);
+		}
+	}
+	visit("", 1, 0);
+	const targets = new Set(
+		[...available]
+			.filter(([, depth]) => depth + height <= categoryDepth)
+			.map(([key]) => key),
+	);
+	return { roots, covered, targets };
+}
+
+function withParent(item: Category, parent: string) {
+	const result = { ...item };
+	if (parent) result.parent = parent;
+	else delete result.parent;
+	return result;
+}
+
+export function moveFaceCategories(
+	w: Work,
+	selected: ReadonlySet<string>,
+	parent: string,
+) {
+	const { roots, covered, targets } = categoryMovePlan(w, selected);
+	ensure(
+		roots.length && [...selected].every((key) => covered.has(key)),
+		"移動する表情カテゴリを選び直してください",
+	);
+	ensure(
+		parent === "" || targets.has(parent),
+		"移動先が不正です。循環または階層超過になる親は選べません",
+	);
+	const keys = new Set(roots.map((c) => c.id));
+	const categories = w.categories.filter((c) => !keys.has(c.id));
+	const names = new Set(
+		categories
+			.filter((c) => c.type === "表情" && (c.parent ?? "") === parent)
+			.map((c) => c.name.trim()),
+	);
+	for (const c of roots) {
+		ensure(
+			!names.has(c.name.trim()),
+			`移動先でカテゴリ「${c.name}」が重複します`,
+		);
+		names.add(c.name.trim());
+		categories.push(withParent(c, parent));
+	}
+	const next = { ...w, categories };
+	validate(next, []);
+	return next;
+}
+
 export function changeCategory(
 	w: Work,
 	original: CategoryRecord,
@@ -710,9 +779,7 @@ export function changeCategory(
 	if (edit) {
 		const name = edit.name.trim();
 		ensure(name, "カテゴリ名を入力してください");
-		const item = { ...current, name };
-		if (edit.parent) item.parent = edit.parent;
-		else delete item.parent;
+		const item = withParent({ ...current, name }, edit.parent);
 		if (item.parent === current.parent)
 			categories.splice(w.categories.indexOf(current), 0, item);
 		else categories.push(item);

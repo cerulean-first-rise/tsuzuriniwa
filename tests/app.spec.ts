@@ -5184,3 +5184,93 @@ test("AT-F33 孫を追加・折りたたみ・並べ替え・複製し、顔グ�
 	await filter.selectOption({ label: "未分類" });
 	await expect(btn("笑顔")).toBeVisible();
 });
+
+test("AT-F35 320pxで枝を昇格、一括移動を取消・保存失敗・再試行し、再読込", async ({
+	page: p,
+}) => {
+	test.setTimeout(90000);
+	await p.setViewportSize({ width: 320, height: 740 });
+	const { create, tap, fill, btn } = ui(p);
+	await create();
+	async function manage() {
+		await tap("人物・顔グラ管理");
+		await tap("表情");
+		await p.getByText("表情カテゴリの管理", { exact: true }).tap();
+	}
+	await manage();
+	const parent = p.getByLabel("親カテゴリ", { exact: true });
+	for (const [name, owner] of [
+		["夏", ""],
+		["冬", ""],
+		["晴", "夏"],
+		["雨", "夏"],
+		["朝", "夏 / 晴"],
+		["雪", "冬"],
+	]) {
+		if (owner) await parent.selectOption({ label: owner });
+		await fill("表情カテゴリ名", name);
+		await tap(
+			owner.includes("/")
+				? "孫カテゴリ追加"
+				: owner
+					? "子カテゴリ追加"
+					: "カテゴリ追加",
+		);
+	}
+	await tap("表情カテゴリ「夏」を編集");
+	await expect(p.getByLabel("カテゴリの所属")).toBeDisabled();
+	await tap("キャンセル");
+	await tap("表情カテゴリ「夏 / 晴」を編集");
+	await p.getByLabel("カテゴリの所属").selectOption("");
+	await tap("カテゴリを保存");
+	const order = p.getByLabel("表情絞り込み").locator("option");
+	await expect(order).toHaveText([
+		"全カテゴリ",
+		"未分類",
+		"夏",
+		"夏 / 雨",
+		"冬",
+		"冬 / 雪",
+		"晴",
+		"晴 / 朝",
+	]);
+	const check = (path: string) =>
+		p.getByRole("checkbox", { name: `${path}を選択`, exact: true });
+	await tap("一括移動");
+	await check("晴").check();
+	await tap("キャンセル");
+	await tap("一括移動");
+	await expect(check("晴")).not.toBeChecked();
+	for (const path of ["晴 / 朝", "晴", "夏 / 雨"]) await check(path).check();
+	const dest = p.getByLabel("移動先", { exact: true });
+	await expect(dest.locator("option")).toHaveText([
+		"移動先を選択",
+		"最上位（親カテゴリ）",
+		"夏",
+		"冬",
+	]);
+	await dest.selectOption({ label: "冬" });
+	expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		320,
+	);
+	await fault(p, true);
+	await tap("配下を含む3件を移動");
+	await expect(p.getByRole("alert")).toBeVisible();
+	await expect(check("晴 / 朝")).toBeChecked();
+	await fault(p, false);
+	await tap("再試行");
+	await expect(btn("表情カテゴリ「冬 / 晴 / 朝」を編集")).toBeVisible();
+	await p.reload();
+	await p.locator(".book .link").click();
+	await manage();
+	await expect(order).toHaveText([
+		"全カテゴリ",
+		"未分類",
+		"夏",
+		"冬",
+		"冬 / 雪",
+		"冬 / 雨",
+		"冬 / 晴",
+		"冬 / 晴 / 朝",
+	]);
+});

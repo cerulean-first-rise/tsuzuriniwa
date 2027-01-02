@@ -25,6 +25,7 @@ import {
 	categorize,
 	changeCategory,
 	duplicateFaceCategory,
+	moveFaceCategories,
 	type Work,
 } from "../src/domain";
 
@@ -1485,5 +1486,95 @@ it("AT-F32 孫の所属・配置・複製・ZIP v8・両コピーと循環、階
 		const target = cats[copy.categories.indexOf(leaf)].id;
 		expect(x.faces[0].category).toBe(target);
 		expect(x.presets[0].slots[0].category).toBe(target);
+	}
+});
+
+it("AT-F34 枝ごとの移動・ツリー順・失敗時のロールバック・ID参照・ZIP復元", async () => {
+	const { w, b, asset } = await fixture();
+	const [person, faceCat] = w.categories;
+	const source = { ...faceCat, id: id(), name: "春" };
+	const target = { ...source, id: id(), name: "秋" };
+	const first = { ...source, id: id(), name: "朝", parent: source.id };
+	const branch = { ...first, id: id(), name: "昼" };
+	const leaf = { ...faceCat, parent: branch.id };
+	const existing = { ...first, id: id(), parent: target.id, name: "夜" };
+	const same = { ...first, id: id(), parent: target.id };
+	const s = await openWork(w.id, () => {});
+	await s.write({
+		...w,
+		categories: [person, leaf, source, first, branch, target, existing],
+	});
+	const initial = s.work;
+	const move = (ids: string[], dest: string) =>
+		moveFaceCategories(initial, new Set(ids), dest);
+	const promoted = changeCategory(initial, branch, {
+		name: branch.name,
+		parent: "",
+	});
+	expect(promoted.categories.at(-1)).toEqual({
+		...source,
+		id: branch.id,
+		name: branch.name,
+	});
+	expect(promoted.categories.find((x) => x.id === leaf.id)).toEqual(leaf);
+	const moved = changeCategory(
+		promoted,
+		promoted.categories[promoted.categories.length - 1],
+		{ name: branch.name, parent: target.id },
+	);
+	expect(moved.categories.at(-1)?.parent).toBe(target.id);
+	expect(moved.categories.find((c) => c.id === leaf.id)).toEqual(leaf);
+	for (const dest of [branch.id, leaf.id, existing.id, person.id, id()])
+		expect(() => move([branch.id], dest)).toThrow();
+	expect(() => move([source.id], target.id)).toThrow();
+	expect(() => move([person.id, leaf.id], "")).toThrow();
+	expect(() => move([first.id, branch.id], "")).not.toThrow();
+	const conflict = { ...initial, categories: [...initial.categories, same] };
+	expect(() =>
+		moveFaceCategories(conflict, new Set([branch.id, first.id]), target.id),
+	).toThrow("重複");
+	expect(() =>
+		moveFaceCategories(conflict, new Set([first.id, same.id]), ""),
+	).toThrow("重複");
+	const next = move([leaf.id, branch.id, first.id], target.id);
+	expect(
+		next.categories.filter((c) => c.parent === target.id).map((c) => c.id),
+	).toEqual([existing.id, first.id, branch.id]);
+	expect(next.categories.find((c) => c.id === leaf.id)).toEqual(leaf);
+	const before = await snapshot(),
+		size = await sizes.get(w.id);
+	const fail = vi.spyOn(sizes, "put").mockRejectedValueOnce(Error("容量不足"));
+	await expect(s.write(next)).rejects.toThrow("容量不足");
+	fail.mockRestore();
+	expect(s.work).toEqual(initial);
+	expect(await snapshot()).toEqual(before);
+	expect(await sizes.get(w.id)).toEqual(size);
+	await s.write(next);
+	const reopened = await openWork(w.id, () => {});
+	expect(reopened.work.categories).toEqual(next.categories);
+	expect(reopened.work.faces).toEqual(w.faces);
+	expect(reopened.work.presets).toEqual(w.presets);
+	expect(reopened.work.people).toEqual(w.people);
+	expect(reopened.all).toEqual([b]);
+	expect(await assets.get(asset.id)).toEqual(asset);
+	expect(await sizes.get(w.id)).toEqual(await recalculate(w.id));
+	for (const zip of [await backup(w.id), await backup()]) {
+		const restored = (await restore(zip)).find((x) => x.faces.length);
+		ensure(restored);
+		const find = (name: string) =>
+			restored.categories.find((x) => x.name === name);
+		expect(find(leaf.name)?.parent).toBe(find("昼")?.id);
+		expect(
+			restored.categories
+				.filter((c) => c.parent === find("秋")?.id)
+				.map((c) => c.name),
+		).toEqual(["夜", "朝", "昼"]);
+		expect(restored.faces[0].category).toBe(find(leaf.name)?.id);
+		expect(restored.presets[0].slots[0].category).toBe(
+			restored.faces[0].category,
+		);
+		expect((await openWork(restored.id, () => {})).all[0].dialogue?.face).toBe(
+			restored.faces[0].id,
+		);
 	}
 });
