@@ -153,12 +153,28 @@ export function region(a: ImageInfo, c: number, r: number) {
 		h: Math.floor(((r + 1) * h) / rows) - y,
 	};
 }
+export const categoryDepth = 3;
+type Category = Work["categories"][number];
+export function categoryTree(items: Category[]) {
+	const groups = new Map<string, Category[]>();
+	for (const c of items) {
+		const key = c.parent ?? "";
+		const siblings = groups.get(key) ?? [];
+		siblings.push(c);
+		groups.set(key, siblings);
+	}
+	return groups;
+}
 export function categoryLabel(w: Work, key: string) {
-	const c = w.categories.find((c) => c.id === key);
-	if (!c) return "未分類";
-	return c.parent
-		? `${w.categories.find((x) => x.id === c.parent)?.name} / ${c.name}`
-		: c.name;
+	const names = [];
+	for (let depth = 0; depth < categoryDepth; depth++) {
+		const item = w.categories.find((c) => c.id === key);
+		if (!item) return "未分類";
+		names.unshift(item.name);
+		if (!item.parent) return names.join(" / ");
+		key = item.parent;
+	}
+	return "未分類";
 }
 export function expressionKey(person: string, category: string, name: string) {
 	return JSON.stringify([person, category, name.trim()]);
@@ -218,14 +234,17 @@ export function validate(w: Work, blocks: Block[]) {
 	const categories = new Map(w.categories.map((c) => [c.id, c]));
 	const siblings = new Set<string>();
 	for (const c of w.categories) {
-		if (c.parent !== undefined) {
-			const parent = categories.get(c.parent);
+		// Bounded parent walks reject cycles even in imported data.
+		let node = c;
+		for (let depth = 1; node.parent !== undefined; depth++) {
+			const parent = categories.get(node.parent);
 			ensure(
-				c.type === "表情" &&
+				node.type === "表情" &&
 					parent?.type === "表情" &&
-					parent.parent === undefined,
-				"表情カテゴリの親が不正です",
+					depth < categoryDepth,
+				"表情カテゴリの親が不正です（循環または階層超過）",
 			);
+			node = parent;
 		}
 		const k = JSON.stringify([c.type, c.parent, c.name.trim()]);
 		ensure(!siblings.has(k), "カテゴリが重複しています");
@@ -715,10 +734,17 @@ export function duplicateFaceCategory(w: Work, key: string): Work {
 	for (let n = 2; names.has(name.trim()); n++)
 		name = `${source.name}（コピー${n}）`;
 	const parent = { ...source, id: id(), name };
-	// Children can be interleaved with other groups after a reorder.
-	const children = w.categories
-		.filter((c) => c.parent === key)
-		.map((c) => ({ ...c, id: id(), parent: parent.id }));
+	const tree = categoryTree(w.categories);
+	const children: Category[] = [];
+	function copyDescendants(from: string, to: string) {
+		for (const child of tree.get(from) ?? []) {
+			const copy = { ...child, id: id(), parent: to };
+			children.push(copy);
+			copyDescendants(child.id, copy.id);
+		}
+	}
+	validate(w, []);
+	copyDescendants(key, parent.id);
 	const at = w.categories.indexOf(source) + 1;
 	return {
 		...w,

@@ -201,6 +201,7 @@ it.each([
 	"v5階層",
 	"v6不正な親",
 	"v6別の作品の親",
+	"v7孫",
 ])("%s を含むZIPは先頭作品も追加しない", async (reason) => {
 	const a = create("正常"),
 		b = create("不正");
@@ -232,6 +233,12 @@ it.each([
 			parent: reason === "v6不正な親" ? id() : parent.id,
 		});
 	}
+	if (reason === "v7孫")
+		b.categories.push({
+			...b.categories[1],
+			id: id(),
+			parent: b.categories[1].id,
+		});
 	if (reason === "不正参照") block.chapter = a.chapters[0].id;
 	if (reason === "重複ID") block.id = a.id;
 	if (reason === "型") Object.assign(b, { show: 1 });
@@ -248,7 +255,7 @@ it.each([
 	await add("manifest.json", {
 		formatVersion:
 			reason === "未対応版"
-				? 8
+				? 9
 				: reason.startsWith("v")
 					? Number(reason[1])
 					: 1,
@@ -1095,15 +1102,19 @@ it("AT-F22 子カテゴリと同名表情、プリセット、ZIP v6・両コピ
 		child = { ...root, id: id(), name: "通常", parent: root.id },
 		second = { ...child, id: id(), parent: other.id };
 	const s = await openWork(w.id, () => {});
+	const third = { ...child, id: id(), parent: second.id };
 	for (const bad of [
 		{ ...child, parent: child.id },
 		{ ...child, parent: w.categories[0].id },
 		{ ...child, parent: id() },
 		{ ...child, type: "人物" as const },
-		{ ...child, parent: second.id },
+		{ ...child, parent: third.id },
 	]) {
 		await expect(
-			s.write({ ...w, categories: [...w.categories, other, second, bad] }),
+			s.write({
+				...w,
+				categories: [...w.categories, other, second, third, bad],
+			}),
 		).rejects.toThrow("親");
 	}
 	await expect(
@@ -1266,7 +1277,7 @@ it("AT-F27 カテゴリ改名・所属変更・未使用のみ削除、子・人
 	const next = changeCategory(work, fc, { name: "通常", parent: root.id });
 	expect(() => changeCategory(next, root)).toThrow("子カテゴリ");
 	expect(() =>
-		changeCategory(next, root, { name: "服", parent: another.id }),
+		changeCategory(next, root, { name: "服", parent: fc.id }),
 	).toThrow();
 	expect(() => changeCategory(next, fc)).toThrow("変更されています");
 	const moved = changeCategory(next, next.categories[3], {
@@ -1387,4 +1398,92 @@ it("AT-F30 親子の複製はカテゴリだけを独立させ、書込途中の
 			.filter((x) => x.parent === parent?.id)
 			.map((x) => x.name),
 	).toEqual(["通常", "喜"]);
+});
+
+it("AT-F32 孫の所属・配置・複製・ZIP v8・両コピーと循環、階層超過、兄弟重複", async () => {
+	const { w, b } = await fixture();
+	const root = w.categories[1];
+	const child = { ...root, id: id(), name: "朝", parent: root.id };
+	const leaf = { ...child, id: id(), name: "笑顔", parent: child.id };
+	const sibling = { ...leaf, id: id(), name: "通常" };
+	const other = { ...child, id: id(), name: "夜" };
+	const next = {
+		...w,
+		categories: [
+			...w.categories,
+			leaf,
+			other,
+			child,
+			sibling,
+			{ ...leaf, id: id(), parent: other.id },
+		],
+	};
+	const s = await openWork(w.id, () => {});
+	for (const parent of [leaf.id, child.id])
+		expect(() => changeCategory(next, root, { name: "喜", parent })).toThrow(
+			"親",
+		);
+	expect(() =>
+		changeCategory(next, child, { name: "朝", parent: other.id }),
+	).toThrow("親");
+	expect(() =>
+		changeCategory(next, leaf, { name: " 通常 ", parent: child.id }),
+	).toThrow("重複");
+	const assigned = categorize(
+		next,
+		w.people[0].id,
+		new Set([w.faces[0].id]),
+		leaf.id,
+	);
+	assigned.presets = assigned.presets.map((p) => ({
+		...p,
+		slots: p.slots.map((x) => ({ ...x, category: leaf.id })),
+	}));
+	const copy = duplicateFaceCategory(assigned, root.id);
+	const copies = copy.categories.filter(
+		(c) => !assigned.categories.some((o) => c.id === o.id),
+	);
+	expect(copies.map((c) => c.name)).toEqual([
+		"喜（コピー）",
+		"夜",
+		"笑顔",
+		"朝",
+		"笑顔",
+		"通常",
+	]);
+	expect(copies.map((c) => c.parent)).toEqual([
+		undefined,
+		copies[0].id,
+		copies[1].id,
+		copies[0].id,
+		copies[3].id,
+		copies[3].id,
+	]);
+	await s.write(copy);
+	expect(await rows.get(b.id)).toEqual(b);
+	expect(await sizes.get(w.id)).toEqual(await recalculate(w.id));
+	const one = await backup(w.id),
+		all = await backup();
+	for (const zip of [one, all])
+		expect(new TextDecoder().decode(await zip.arrayBuffer())).toContain(
+			'"formatVersion":8',
+		);
+	for (const x of [
+		await copyWork(w.id, "全", false),
+		await copyWork(w.id, "素材", true),
+		...(await restore(one)),
+		...(await restore(all)),
+	].filter((x) => x.faces.length)) {
+		const cats = x.categories;
+		expect(cats.map((c) => c.name)).toEqual(copy.categories.map((c) => c.name));
+		for (const [i, c] of copy.categories.entries()) {
+			expect(cats[i].id).not.toBe(c.id);
+			expect(cats[i].parent).toBe(
+				cats[copy.categories.findIndex((x) => x.id === c.parent)]?.id,
+			);
+		}
+		const target = cats[copy.categories.indexOf(leaf)].id;
+		expect(x.faces[0].category).toBe(target);
+		expect(x.presets[0].slots[0].category).toBe(target);
+	}
 });

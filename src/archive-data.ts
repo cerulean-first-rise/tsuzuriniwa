@@ -128,7 +128,11 @@ const block = z.strictObject({
 });
 const data = z.strictObject({ work, blocks: z.array(block) });
 export type Payload = { work: Work; blocks: Block[] };
-export const version = 7;
+export const version = 8;
+export function needsV8(w: Work) {
+	const nested = new Set(w.categories.filter((c) => c.parent).map((c) => c.id));
+	return w.categories.some((c) => c.parent && nested.has(c.parent));
+}
 // Emit the oldest format that can represent the work without ambiguous names.
 export function needsV6(w: Work) {
 	if (w.categories.some((c) => c.parent)) return true;
@@ -150,6 +154,7 @@ export const manifestSchema = z.strictObject({
 		z.literal(4),
 		z.literal(5),
 		z.literal(6),
+		z.literal(7),
 		z.literal(version),
 	]),
 	exportedAt: z.iso.datetime(),
