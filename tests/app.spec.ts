@@ -5019,7 +5019,7 @@ test("AT-UI05 作品棚だけに保存案内を表示し、共通ページは別
 	await expect(notice).toBeVisible();
 });
 
-test("AT-F31 親だけに複製を表示し、重複回避・直後の順・独立した改名・再読込を確認", async ({
+test("AT-F31 子があるときだけ複製を表示し、重複回避・直後の順・独立した改名・再読込を確認", async ({
 	page: p,
 }) => {
 	test.setTimeout(90000);
@@ -5078,6 +5078,9 @@ test("AT-F31 親だけに複製を表示し、重複回避・直後の順・独�
 		"戦闘服",
 	]);
 	await edit("戦闘服");
+	await expect(btn("複製")).toHaveCount(0);
+	await tap("キャンセル");
+	await edit("普段着");
 	await fill("変更後のカテゴリ名", "仮");
 	await expect(btn("複製")).toBeDisabled();
 	expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -5272,5 +5275,74 @@ test("AT-F35 320pxで枝を昇格、一括移動を取消・保存失敗・再�
 		"冬 / 雨",
 		"冬 / 晴",
 		"冬 / 晴 / 朝",
+	]);
+});
+
+test("AT-F37 320pxで中間階層の枝を複製し、同じ親の直後に保存する", async ({
+	page: p,
+}) => {
+	await p.setViewportSize({ width: 320, height: 740 });
+	const { create, tap, fill, btn } = ui(p);
+	async function manage() {
+		await tap("人物・顔グラ管理");
+		await tap("表情");
+		await p.getByText("表情カテゴリの管理", { exact: true }).tap();
+	}
+	await create();
+	await manage();
+	const parent = p.getByLabel("親カテゴリ", { exact: true });
+	for (const [name, owner] of [
+		["旅装", ""],
+		["私服", ""],
+		["晴", "旅装"],
+		["雨", "旅装"],
+		["昼", "旅装 / 晴"],
+		["朝", "旅装 / 晴"],
+	]) {
+		if (owner) await parent.selectOption({ label: owner });
+		await fill("表情カテゴリ名", name);
+		await tap(
+			owner.includes("/")
+				? "孫カテゴリ追加"
+				: owner
+					? "子カテゴリ追加"
+					: "カテゴリ追加",
+		);
+	}
+	const edit = (name: string) => tap(`表情カテゴリ「${name}」を編集`);
+	await edit("旅装 / 晴 / 朝");
+	await expect(btn("複製")).toHaveCount(0);
+	await tap("キャンセル");
+	await edit("旅装 / 晴");
+	const dest = p.getByLabel("カテゴリの所属");
+	await dest.selectOption({ label: "私服の子" });
+	await expect(btn("複製")).toBeDisabled();
+	await dest.selectOption({ label: "旅装の子" });
+	await tap("複製");
+	await expect(
+		btn("表情カテゴリ「旅装 / 晴（コピー） / 朝」を編集"),
+	).toBeVisible();
+	await edit("旅装 / 晴");
+	await tap("複製");
+	await expect(
+		btn("表情カテゴリ「旅装 / 晴（コピー2） / 昼」を編集"),
+	).toBeVisible();
+	expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		320,
+	);
+	await p.reload();
+	await p.locator(".book .link").click();
+	await manage();
+	await expect(p.getByLabel("表情絞り込み").locator("option")).toHaveText([
+		"全カテゴリ",
+		"未分類",
+		"旅装",
+		...["晴", "晴（コピー2）", "晴（コピー）"].flatMap((n) => [
+			`旅装 / ${n}`,
+			`旅装 / ${n} / 昼`,
+			`旅装 / ${n} / 朝`,
+		]),
+		"旅装 / 雨",
+		"私服",
 	]);
 });
