@@ -26,7 +26,7 @@ import {
 	type Manifest,
 	type Payload,
 } from "./archive-data";
-import { ensure } from "./domain";
+import { ensure, migrateAxes } from "./domain";
 import { db, works, rows, assets, order, sizes } from "./store";
 
 type Asset = Parameters<typeof assets.add>[0];
@@ -85,7 +85,9 @@ export async function backup(key = "") {
 				},
 				keys,
 			);
-			if (needsV8(w)) manifest.formatVersion = version;
+			if (w.axes) manifest.formatVersion = version;
+			else if (needsV8(w) && manifest.formatVersion < 8)
+				manifest.formatVersion = 8;
 			else if (payload.work.reading?.theme && manifest.formatVersion < 7)
 				manifest.formatVersion = 7;
 			else if (needsV6(w) && manifest.formatVersion < 6)
@@ -209,6 +211,7 @@ async function unpack(file: Blob) {
 				raw.formatVersion === 5 ||
 				raw.formatVersion === 6 ||
 				raw.formatVersion === 7 ||
+				raw.formatVersion === 8 ||
 				raw.formatVersion === version,
 			unsupported,
 		);
@@ -222,7 +225,8 @@ async function unpack(file: Blob) {
 			const payload = checked(await json(item.path, limits.json), keys);
 			const w = payload.work;
 			ensure(
-				(raw.formatVersion >= 8 || !needsV8(w)) &&
+				(raw.formatVersion >= 9 || !w.axes) &&
+					(raw.formatVersion >= 8 || !needsV8(w)) &&
 					(raw.formatVersion >= 6 || !needsV6(w)) &&
 					(raw.formatVersion >= 7 || !w.reading?.theme) &&
 					(raw.formatVersion >= 5 || !w.faces.some((f) => f.secondary)),
@@ -250,6 +254,7 @@ async function unpack(file: Blob) {
 				loaded.push(asset);
 			}
 			const ref = reissue(payload);
+			payload.work = migrateAxes(w);
 			for (const a of loaded)
 				images.push({ ...a, id: ref(a.id), workId: w.id });
 			payloads.push(payload);

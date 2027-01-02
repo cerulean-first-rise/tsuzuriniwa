@@ -35,7 +35,7 @@ async function setup() {
 		mood = entry("感情");
 	w.categories = [
 		{ ...who, type: "人物" },
-		{ ...mood, type: "表情" },
+		{ ...mood, type: "表情", axis: w.axes?.[0].id },
 	];
 	const p = { ...entry("花"), standard: "花", aliases: [], category: who.id };
 	w.people = [p];

@@ -1,6 +1,6 @@
 import { themeOf } from "./themes";
 import { imageMimePattern } from "./capacity";
-import { originals as allImages } from "./domain";
+import { itemIds, assignment, originals as allImages } from "./domain";
 import { validateInspections, remapInspections } from "./checks";
 import { z } from "zod";
 import {
@@ -15,6 +15,7 @@ import {
 
 const key = z.string().regex(/^[a-f0-9]{32}$/);
 const text = z.string();
+const selection = z.string().regex(/^(?:[a-f0-9]{32}(?:\.[a-f0-9]{32})*)?$/);
 const index = z.int().nonnegative();
 const category = z.union([key, z.literal("")]);
 const entry = { id: key, workId: key, name: text };
@@ -77,11 +78,13 @@ const work = z.strictObject({
 	show: z.boolean(),
 	position: position.optional(),
 	chapters: z.array(z.strictObject({ ...entry, sortOrder: index })),
+	axes: z.array(z.strictObject(entry)).optional(),
 	categories: z.array(
 		z.strictObject({
 			...entry,
 			type: z.enum(["人物", "表情"]),
 			parent: key.optional(),
+			axis: key.optional(),
 		}),
 	),
 	people: z.array(
@@ -99,7 +102,7 @@ const work = z.strictObject({
 			person: key,
 			secondary: z.literal(true).optional(),
 			image: key,
-			category,
+			category: selection,
 			rect: z.strictObject({ x: index, y: index, w: index, h: index }),
 		}),
 	),
@@ -111,7 +114,12 @@ const work = z.strictObject({
 			createdAt: index,
 			updatedAt: index,
 			slots: z.array(
-				z.strictObject({ column: index, row: index, name: text, category }),
+				z.strictObject({
+					column: index,
+					row: index,
+					name: text,
+					category: selection,
+				}),
 			),
 		}),
 	),
@@ -128,7 +136,7 @@ const block = z.strictObject({
 });
 const data = z.strictObject({ work, blocks: z.array(block) });
 export type Payload = { work: Work; blocks: Block[] };
-export const version = 8;
+export const version = 9;
 export function needsV8(w: Work) {
 	const nested = new Set(w.categories.filter((c) => c.parent).map((c) => c.id));
 	return w.categories.some((c) => c.parent && nested.has(c.parent));
@@ -155,6 +163,7 @@ export const manifestSchema = z.strictObject({
 		z.literal(5),
 		z.literal(6),
 		z.literal(7),
+		z.literal(8),
 		z.literal(version),
 	]),
 	exportedAt: z.iso.datetime(),
@@ -185,6 +194,7 @@ export function checked(value: unknown, keys: Set<string>): Payload {
 	for (const item of [
 		w,
 		...w.chapters,
+		...(w.axes ?? []),
 		...w.categories,
 		...w.people,
 		...allImages(w),
@@ -218,6 +228,7 @@ export function reissue({ work: w, blocks }: Payload) {
 	};
 	const entries = [
 		...w.chapters,
+		...(w.axes ?? []),
 		...w.categories,
 		...w.people,
 		...allImages(w),
@@ -231,17 +242,22 @@ export function reissue({ work: w, blocks }: Payload) {
 		item.id = next;
 	}
 	for (const item of entries) item.workId = w.id;
-	for (const c of w.categories) if (c.parent) c.parent = ref(c.parent);
+	for (const c of w.categories) {
+		if (c.parent) c.parent = ref(c.parent);
+		if (c.axis) c.axis = ref(c.axis);
+	}
 	for (const person of w.people)
 		if (person.category) person.category = ref(person.category);
 	for (const face of w.faces) {
 		face.person = ref(face.person);
 		face.image = ref(face.image);
-		if (face.category) face.category = ref(face.category);
+		if (face.category)
+			face.category = assignment(itemIds(face.category).map(ref));
 	}
 	for (const preset of w.presets)
 		for (const slot of preset.slots)
-			if (slot.category) slot.category = ref(slot.category);
+			if (slot.category)
+				slot.category = assignment(itemIds(slot.category).map(ref));
 	for (const b of blocks) {
 		b.chapter = ref(b.chapter);
 		if (b.dialogue) {

@@ -1,6 +1,6 @@
 import { originals as allImages } from "./domain";
 import { checked, reissue } from "./archive-data";
-import { create, ensure } from "./domain";
+import { migrateAxes, create, ensure } from "./domain";
 import { measure, blockBytes, type Capacity } from "./capacity";
 import { db, assets, works, rows, sizes, order } from "./store";
 
@@ -41,7 +41,8 @@ export async function copyWork(
 				new Set(),
 			);
 			const remap = reissue(payload);
-			const { work, blocks } = payload;
+			const { blocks } = payload;
+			const work = migrateAxes(payload.work);
 			await works.add(work);
 			if (blocks.length) await rows.bulkAdd(blocks);
 			const info: Capacity["originals"] = [];

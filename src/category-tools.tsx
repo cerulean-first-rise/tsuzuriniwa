@@ -1,77 +1,74 @@
 import { useState } from "react";
-import { categoryTree, type Work } from "./domain";
-
+import {
+	applyChoices,
+	choicesFor,
+	itemIndex,
+	type Choices,
+	type Work,
+} from "./domain";
 export type Category = Work["categories"][number];
-export function categories(w: Work, type: Category["type"]) {
-	const tree = categoryTree(w.categories.filter((c) => c.type === type));
-	const result: (Category & { path: string[]; short: string })[] = [];
-	function walk(key: string, path: string[], names: string[]) {
-		for (const item of tree.get(key) ?? []) {
-			const ids = [...path, item.id],
-				labels = [...names, item.name];
-			result.push({
-				...item,
-				path: ids,
-				short: item.name,
-				name: labels.join(" / "),
-			});
-			walk(item.id, ids, labels);
-		}
-	}
-	walk("", [], []);
-	return result;
-}
-
-export function FaceFilter({
-	cats,
-	value,
-	select,
+export function AxisFields({
+	w,
+	values,
+	set,
+	mode,
 }: {
-	cats: ReturnType<typeof categories>;
-	value: string;
-	select: (id: string) => void;
+	w: Work;
+	values: Choices;
+	set: (next: Choices) => void;
+	mode: "絞り込み" | "一括設定" | "分類";
 }) {
-	const path = cats.find((c) => c.id === value)?.path ?? [];
+	const choice = mode !== "分類";
 	return (
-		<div className="face-levels">
-			<select
-				aria-label="表情絞り込み"
-				value={path[0] ?? value}
-				onChange={(e) => select(e.target.value)}
-			>
-				<option value="*">全カテゴリ</option>
-				<option value="">未分類</option>
-				{cats
-					.filter((c) => !c.parent)
-					.map((c) => (
-						<option key={c.id} value={c.id}>
-							{c.short}
-						</option>
-					))}
-			</select>
-			{path.map((parent, i) => {
-				const children = cats.filter((c) => c.parent === parent);
-				return (
-					children.length > 0 && (
-						<select
-							key={parent}
-							aria-label={i === 0 ? "子カテゴリ絞り込み" : "孫カテゴリ絞り込み"}
-							value={path[i + 1] ?? parent}
-							onChange={(e) => select(e.target.value)}
-						>
-							<option value={parent}>
-								{i === 0 ? "全ての子" : "全ての孫"}
+		<div className="axis-fields">
+			{w.axes?.map((a) => (
+				<label key={a.id}>
+					{a.name}
+					<select
+						aria-label={`${mode}：${a.name}`}
+						value={values[a.id] ?? (choice ? "*" : "")}
+						onChange={(e) => {
+							const next = { ...values };
+							if (e.target.value === "*") delete next[a.id];
+							else next[a.id] = e.target.value;
+							set(next);
+						}}
+					>
+						{choice && (
+							<option value="*">
+								{mode === "絞り込み" ? "すべて" : "変更しない"}
 							</option>
-							{children.map((c) => (
+						)}
+						<option value="">未設定</option>
+						{w.categories
+							.filter((c) => c.axis === a.id)
+							.map((c) => (
 								<option key={c.id} value={c.id}>
-									{c.short}
+									{c.name}
 								</option>
 							))}
-						</select>
-					)
-				);
-			})}
+					</select>
+				</label>
+			))}
 		</div>
+	);
+}
+export function Assign({
+	w,
+	value,
+	set,
+}: {
+	w: Work;
+	value: string;
+	set: (v: string) => void;
+}) {
+	return (
+		<AxisFields
+			w={w}
+			mode="分類"
+			values={choicesFor(itemIndex(w), value)}
+			set={(next) => set(applyChoices(w, value, next))}
+		/>
 	);
 }
 export function useBatch<T>() {
@@ -86,17 +83,17 @@ export function useBatch<T>() {
 export function Batch<T>({
 	batch,
 	ids,
-	cats,
+	w,
 	apply,
 	save = false,
 }: {
 	batch: ReturnType<typeof useBatch<T>>;
 	ids: T[];
-	cats: Category[];
-	apply: (selected: Set<T>, category: string) => void;
+	w: Work;
+	apply: (selected: Set<T>, category: Choices) => void;
 	save?: boolean;
 }) {
-	const [value, choose] = useState("");
+	const [value, choose] = useState<Choices>({});
 	const { selected, set } = batch;
 	if (!selected)
 		return (
@@ -105,7 +102,7 @@ export function Batch<T>({
 				className="wide"
 				disabled={!ids.length}
 				onClick={() => {
-					choose("");
+					choose({});
 					set(new Set());
 				}}
 			>
@@ -123,18 +120,7 @@ export function Batch<T>({
 					選択解除
 				</button>
 			</div>
-			<select
-				aria-label="一括設定するカテゴリ"
-				value={value}
-				onChange={(e) => choose(e.target.value)}
-			>
-				<option value="">未分類</option>
-				{cats.map((c) => (
-					<option value={c.id} key={c.id}>
-						{c.name}
-					</option>
-				))}
-			</select>
+			<AxisFields w={w} mode="一括設定" values={value} set={choose} />{" "}
 			<div className="row">
 				<button type="button" onClick={() => set(undefined)}>
 					キャンセル
@@ -142,7 +128,7 @@ export function Batch<T>({
 				<button
 					className="primary"
 					type="button"
-					disabled={!visible.size}
+					disabled={!visible.size || !Object.keys(value).length}
 					onClick={() => apply(visible, value)}
 				>
 					{visible.size}件に{save ? "一括保存" : "適用"}

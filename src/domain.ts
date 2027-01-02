@@ -96,9 +96,21 @@ export type Work = {
 	people: Person[];
 	images: ImageInfo[];
 	faces: Face[];
-	categories: (Entry & { type: "人物" | "表情"; parent?: string })[];
+	axes?: Entry[];
+	categories: (Entry & {
+		type: "人物" | "表情";
+		axis?: string;
+		parent?: string;
+	})[];
 	position?: { chapter: string; block?: string; index: number };
 };
+function initialAxes(workId: string) {
+	return ["大項目", "中項目", "小項目"].map((name) => ({
+		name,
+		id: id(),
+		workId,
+	}));
+}
 export function create(title: string): Work {
 	ensure(title.trim(), "作品タイトルを入力してください");
 	const workId = id();
@@ -113,6 +125,7 @@ export function create(title: string): Work {
 		images: [],
 		faces: [],
 		presets: [],
+		axes: initialAxes(workId),
 		categories: [],
 	};
 }
@@ -165,16 +178,146 @@ export function categoryTree(items: Category[]) {
 	}
 	return groups;
 }
-export function categoryLabel(w: Work, key: string) {
-	const names = [];
-	for (let depth = 0; depth < categoryDepth; depth++) {
-		const item = w.categories.find((c) => c.id === key);
-		if (!item) return "未分類";
-		names.unshift(item.name);
-		if (!item.parent) return names.join(" / ");
-		key = item.parent;
+// Canonical, sparse set of item IDs. Axis membership lives on the item,
+// so changing axis order or moving an item never rewrites a face or slot.
+export const itemIds = (value: string) => (value ? value.split(".") : []);
+export const assignment = (ids: string[]) => ids.sort().join(".");
+export type Choices = Record<string, string>;
+export function applyChoices(w: Work, current: string, changes: Choices) {
+	const keep = new Set(itemIds(current));
+	for (const c of w.categories)
+		if (c.axis && Object.hasOwn(changes, c.axis)) keep.delete(c.id);
+	return assignment([...keep, ...Object.values(changes).filter(Boolean)]);
+}
+export function itemIndex(w: Work) {
+	return new Map(
+		w.categories.filter((c) => c.axis).map((c) => [c.id, c.axis as string]),
+	);
+}
+export function choicesFor(index: Map<string, string>, value: string) {
+	const result: Choices = {};
+	for (const key of itemIds(value)) {
+		const axis = index.get(key);
+		ensure(
+			axis && !Object.hasOwn(result, axis),
+			"同じ分類軸の項目が重複するか、項目が見つかりません",
+		);
+		result[axis] = key;
 	}
-	return "未分類";
+	return result;
+}
+export function categoryLabel(w: Work, key: string) {
+	if (!key) return "未分類";
+	if (!w.axes) return w.categories.find((c) => c.id === key)?.name ?? "未分類";
+	const ids = new Set(itemIds(key));
+	const items = new Map(
+		w.categories.filter((c) => ids.has(c.id)).map((c) => [c.axis, c.name]),
+	);
+	return (
+		w.axes.flatMap((a) => items.get(a.id) ?? []).join(" / ") ||
+		items.get(undefined) ||
+		"未分類"
+	);
+}
+export function migrateAxes(w: Work): Work {
+	if (w.axes) return w;
+	validate(w, []);
+	const axes = initialAxes(w.id);
+	const categories = w.categories.filter((c) => c.type === "人物");
+	const tree = categoryTree(w.categories.filter((c) => c.type === "表情"));
+	const seen = axes.map(() => new Map<string, string>());
+	const paths = new Map<string, string>();
+	function visit(parent: string, path: string[]) {
+		for (const c of tree.get(parent) ?? []) {
+			const level = path.length;
+			let key = seen[level].get(c.name.trim());
+			if (!key) {
+				key = c.id;
+				seen[level].set(c.name.trim(), key);
+				categories.push({
+					id: key,
+					workId: w.id,
+					name: c.name,
+					type: "表情",
+					axis: axes[level].id,
+				});
+			}
+			const route = [...path, key];
+			paths.set(c.id, assignment([...route]));
+			visit(c.id, route);
+		}
+	}
+	visit("", []);
+	// Flat legacy works can interleave person and expression categories.
+	if (!w.categories.some((c) => c.parent)) {
+		const positions = new Map(w.categories.map((c, i) => [c.id, i]));
+		categories.sort(
+			(a, b) => (positions.get(a.id) ?? 0) - (positions.get(b.id) ?? 0),
+		);
+	}
+	function convert<T extends { category: string }>(x: T) {
+		if (!x.category) return x;
+		const category = paths.get(x.category);
+		ensure(category, "旧カテゴリの参照を確認してください");
+		return { ...x, category };
+	}
+	const next = {
+		...w,
+		axes,
+		categories,
+		faces: w.faces.map(convert),
+		presets: w.presets.map((p) => ({ ...p, slots: p.slots.map(convert) })),
+	};
+	validate(next, []);
+	return next;
+}
+export function changeClassification(
+	w: Work,
+	axis: string,
+	key: string,
+	raw: string,
+) {
+	const name = raw.trim();
+	ensure(w.axes && name, "名前を入力してください");
+	const entry = { id: key || id(), workId: w.id, name };
+	const next = { ...w };
+	if (!axis) {
+		ensure(!key || w.axes.some((a) => a.id === key));
+		next.axes = key
+			? w.axes.map((a) => (a.id === key ? entry : a))
+			: [...w.axes, entry];
+	} else {
+		ensure(w.axes.some((a) => a.id === axis));
+		const item = { ...entry, type: "表情" as const, axis };
+		const original = w.categories.find((c) => c.id === key);
+		ensure(!key || original?.axis);
+		if (original && original.axis !== axis) {
+			const inTarget = new Set(
+				w.categories.filter((c) => c.axis === axis).map((c) => c.id),
+			);
+			const collision = (x: { category: string }) => {
+				const ids = itemIds(x.category);
+				return ids.includes(key) && ids.some((id) => inTarget.has(id));
+			};
+			const face = w.faces.find(collision);
+			ensure(
+				!face,
+				`移動先の分類軸は表情「${face?.name}」で設定済みです。項目が重複するため移動できません。`,
+			);
+			const preset = w.presets.find((p) => p.slots.some(collision));
+			ensure(
+				!preset,
+				`移動先の分類軸はプリセット「${preset?.name}」で設定済みです。項目が重複するため移動できません。`,
+			);
+		}
+		next.categories = !key
+			? [...w.categories, item]
+			: original?.axis === axis
+				? w.categories.map((c) => (c.id === key ? item : c))
+				: [...w.categories.filter((c) => c.id !== key), item];
+	}
+	validate(next, []);
+	return next;
 }
 export function expressionKey(person: string, category: string, name: string) {
 	return JSON.stringify([person, category, name.trim()]);
@@ -215,6 +358,7 @@ export function validate(w: Work, blocks: Block[]) {
 		...w.chapters,
 		...w.people,
 		...originals(w),
+		...(w.axes ?? []),
 		...w.categories,
 		...w.faces,
 		...w.presets,
@@ -228,12 +372,30 @@ export function validate(w: Work, blocks: Block[]) {
 	w.chapters.forEach((c, i) => {
 		ensure(c.sortOrder === i);
 	});
-	for (const preset of w.presets) checkPreset(w, preset);
+	const axisIds = new Set(w.axes?.map((a) => a.id));
+	if (w.axes) {
+		ensure(
+			w.axes.length >= 3 &&
+				new Set(w.axes.map((a) => a.name.trim())).size === w.axes.length,
+			"分類軸の名前が重複しているか不足しています",
+		);
+	}
+	const index = itemIndex(w);
+	for (const preset of w.presets) checkPreset(w, preset, index);
 	for (const a of originals(w)) region(a, 0, 0);
 	// Validate every reference once per save without scanning the entire library per block.
 	const categories = new Map(w.categories.map((c) => [c.id, c]));
 	const siblings = new Set<string>();
 	for (const c of w.categories) {
+		if (w.axes)
+			ensure(
+				!c.parent &&
+					(c.type === "人物"
+						? c.axis === undefined
+						: !!c.axis && axisIds.has(c.axis)),
+				"分類軸を確認してください",
+			);
+		else ensure(c.axis === undefined);
 		// Bounded parent walks reject cycles even in imported data.
 		let node = c;
 		for (let depth = 1; node.parent !== undefined; depth++) {
@@ -246,8 +408,13 @@ export function validate(w: Work, blocks: Block[]) {
 			);
 			node = parent;
 		}
-		const k = JSON.stringify([c.type, c.parent, c.name.trim()]);
-		ensure(!siblings.has(k), "カテゴリが重複しています");
+		const k = JSON.stringify([c.type, c.axis ?? c.parent, c.name.trim()]);
+		ensure(
+			!siblings.has(k),
+			c.axis
+				? `同じ分類軸の項目「${c.name}」が重複しています`
+				: "カテゴリが重複しています",
+		);
 		siblings.add(k);
 	}
 	const images = new Map(w.images.map((a) => [a.id, a]));
@@ -263,7 +430,8 @@ export function validate(w: Work, blocks: Block[]) {
 	for (const f of w.faces) {
 		const a = images.get(f.image),
 			{ x, y, w: width, h } = f.rect;
-		ensure(a && category(f.category, "表情") && people.has(f.person));
+		ensure(a && people.has(f.person));
+		checkAssignment(w, index, f.category);
 		ensure(
 			[x, y, width, h].every(Number.isSafeInteger) &&
 				x >= 0 &&
@@ -467,16 +635,34 @@ export const merge = (a: Block, b: Block) => ({
 	rawText: [a.rawText, b.rawText].filter(Boolean).join("\n"),
 });
 
-export function checkPreset(w: Work, p: Preset) {
+export function checkPreset(w: Work, p: Preset, index = itemIndex(w)) {
 	ensure(p.workId === w.id && p.name.trim(), "プリセット名を入力してください");
 	ensure(
 		!w.presets.some((x) => x.id !== p.id && x.name === p.name.trim()),
 		"同じプリセット名があります",
 	);
-	checkLayout(w, p);
+	checkLayout(w, p, index);
 }
 export type Layout = Pick<Preset, "cols" | "rows" | "slots">;
-function checkLayout(w: Work, p: Layout) {
+function checkAssignment(
+	w: Work,
+	index: Map<string, string>,
+	category: string,
+) {
+	if (!w.axes) {
+		ensure(
+			!category ||
+				w.categories.some((c) => c.type === "表情" && c.id === category),
+			"表情カテゴリを確認してください",
+		);
+		return;
+	}
+	ensure(
+		assignment(Object.values(choicesFor(index, category))) === category,
+		"分類項目の指定が不正です",
+	);
+}
+function checkLayout(w: Work, p: Layout, index = itemIndex(w)) {
 	ensure(
 		Number.isSafeInteger(p.cols) &&
 			Number.isSafeInteger(p.rows) &&
@@ -502,11 +688,7 @@ function checkLayout(w: Work, p: Layout) {
 			"マスの重複または範囲外です",
 		);
 		ensure(name.trim(), `表情名が空欄または重複しています：${name}`);
-		ensure(
-			!category ||
-				w.categories.some((c) => c.type === "表情" && c.id === category),
-			"表情カテゴリを確認してください",
-		);
+		checkAssignment(w, index, category);
 		cells.add(cell);
 		uniqueName(w, names, slot);
 	}
@@ -608,14 +790,20 @@ export function categorize(
 	w: Work,
 	person: string,
 	ids: Set<string>,
-	category: string,
+	category: string | Choices,
 ) {
 	let count = 0;
 	const faces = w.faces.map((f) => {
 		if (!ids.has(f.id)) return f;
 		ensure(f.person === person);
 		count++;
-		return { ...f, category };
+		return {
+			...f,
+			category:
+				typeof category === "string"
+					? category
+					: applyChoices(w, f.category, category),
+		};
 	});
 	ensure(count && count === ids.size);
 	const next = { ...w, faces };
@@ -693,75 +881,6 @@ export function categoryInUse(w: Work, key: string) {
 		return "プリセットが使用中です";
 	return "";
 }
-// Walk in display order. A selected ancestor already carries its entire branch.
-export function categoryMovePlan(w: Work, selected: ReadonlySet<string>) {
-	const tree = categoryTree(w.categories.filter((c) => c.type === "表情"));
-	const roots: Category[] = [];
-	const covered = new Set<string>();
-	const available = new Map<string, number>();
-	let height = 0;
-	function visit(key: string, depth: number, inside: number) {
-		for (const c of tree.get(key) ?? []) {
-			const moving = selected.has(c.id);
-			if (!inside && moving) roots.push(c);
-			const level = inside ? inside + 1 : moving ? 1 : 0;
-			if (level) {
-				covered.add(c.id);
-				height = Math.max(height, level);
-			} else available.set(c.id, depth);
-			visit(c.id, depth + 1, level);
-		}
-	}
-	visit("", 1, 0);
-	const targets = new Set(
-		[...available]
-			.filter(([, depth]) => depth + height <= categoryDepth)
-			.map(([key]) => key),
-	);
-	return { roots, covered, targets };
-}
-
-function withParent(item: Category, parent: string) {
-	const result = { ...item };
-	if (parent) result.parent = parent;
-	else delete result.parent;
-	return result;
-}
-
-export function moveFaceCategories(
-	w: Work,
-	selected: ReadonlySet<string>,
-	parent: string,
-) {
-	const { roots, covered, targets } = categoryMovePlan(w, selected);
-	ensure(
-		roots.length && [...selected].every((key) => covered.has(key)),
-		"移動する表情カテゴリを選び直してください",
-	);
-	ensure(
-		parent === "" || targets.has(parent),
-		"移動先が不正です。循環または階層超過になる親は選べません",
-	);
-	const keys = new Set(roots.map((c) => c.id));
-	const categories = w.categories.filter((c) => !keys.has(c.id));
-	const names = new Set(
-		categories
-			.filter((c) => c.type === "表情" && (c.parent ?? "") === parent)
-			.map((c) => c.name.trim()),
-	);
-	for (const c of roots) {
-		ensure(
-			!names.has(c.name.trim()),
-			`移動先でカテゴリ「${c.name}」が重複します`,
-		);
-		names.add(c.name.trim());
-		categories.push(withParent(c, parent));
-	}
-	const next = { ...w, categories };
-	validate(next, []);
-	return next;
-}
-
 export function changeCategory(
 	w: Work,
 	original: CategoryRecord,
@@ -779,7 +898,9 @@ export function changeCategory(
 	if (edit) {
 		const name = edit.name.trim();
 		ensure(name, "カテゴリ名を入力してください");
-		const item = withParent({ ...current, name }, edit.parent);
+		const item = { ...current, name };
+		if (edit.parent) item.parent = edit.parent;
+		else delete item.parent;
 		if (item.parent === current.parent)
 			categories.splice(w.categories.indexOf(current), 0, item);
 		else categories.push(item);
@@ -790,36 +911,4 @@ export function changeCategory(
 	const next = { ...w, categories };
 	validate(next, []);
 	return next;
-}
-
-export function duplicateFaceCategory(w: Work, key: string): Work {
-	const roots = w.categories.filter((c) => c.type === "表情" && !c.parent);
-	const source = roots.find((c) => c.id === key);
-	ensure(source, "複製する表情の親カテゴリを選び直してください");
-	const names = new Set(roots.map((c) => c.name.trim()));
-	let name = `${source.name}（コピー）`;
-	for (let n = 2; names.has(name.trim()); n++)
-		name = `${source.name}（コピー${n}）`;
-	const parent = { ...source, id: id(), name };
-	const tree = categoryTree(w.categories);
-	const children: Category[] = [];
-	function copyDescendants(from: string, to: string) {
-		for (const child of tree.get(from) ?? []) {
-			const copy = { ...child, id: id(), parent: to };
-			children.push(copy);
-			copyDescendants(child.id, copy.id);
-		}
-	}
-	validate(w, []);
-	copyDescendants(key, parent.id);
-	const at = w.categories.indexOf(source) + 1;
-	return {
-		...w,
-		categories: [
-			...w.categories.slice(0, at),
-			parent,
-			...children,
-			...w.categories.slice(at),
-		],
-	};
 }

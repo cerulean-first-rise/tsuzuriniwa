@@ -12,7 +12,7 @@ import { backup, restore } from "../src/backup";
 import { copyWork } from "../src/copy-work";
 import { assets, works, rows, sizes, openWork } from "../src/store";
 import {
-	create,
+	create as newWork,
 	id,
 	blank,
 	ensure,
@@ -24,11 +24,21 @@ import {
 	registerLayout,
 	categorize,
 	changeCategory,
-	duplicateFaceCategory,
-	moveFaceCategories,
+	migrateAxes,
+	changeClassification,
+	applyChoices,
+	categoryLabel,
+	choicesFor,
+	itemIndex,
 	type Work,
 } from "../src/domain";
 
+// Old ZIP fixtures deliberately predate axes.
+function create(title: string) {
+	const w = newWork(title);
+	delete w.axes;
+	return w;
+}
 afterEach(async () => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
@@ -256,7 +266,7 @@ it.each([
 	await add("manifest.json", {
 		formatVersion:
 			reason === "未対応版"
-				? 9
+				? 10
 				: reason.startsWith("v")
 					? Number(reason[1])
 					: 1,
@@ -693,7 +703,8 @@ it("AT-FINAL03 ZIP v2の論理同一性と容量書込時の全件ロールバ�
 	await accept();
 	await run();
 	async function snapshotWork(session: typeof s) {
-		const { work: w, all } = session;
+		const { all } = session;
+		const w = migrateAxes(session.work);
 		const ids = [
 			w,
 			...w.chapters,
@@ -704,6 +715,7 @@ it("AT-FINAL03 ZIP v2の論理同一性と容量書込時の全件ロールバ�
 			...w.presets,
 			...all,
 			...(w.checks ?? []).flatMap((c) => c.history),
+			...(w.axes ?? []),
 		].map((x) => x.id);
 		const refs = new Map(ids.map((key, i) => [key, `ref-${i}`]));
 		const images = await Promise.all(
@@ -720,7 +732,10 @@ it("AT-FINAL03 ZIP v2の論理同一性と容量書込時の全件ロールバ�
 				(_, v) => refs.get(v) ?? v,
 			),
 		);
-		return { ids, logical };
+		return {
+			ids: session.work.axes ? ids : ids.slice(0, -(w.axes?.length ?? 0)),
+			logical,
+		};
 	}
 	const source = await snapshotWork(s);
 	const all = await backup();
@@ -1166,12 +1181,13 @@ it("AT-F22 子カテゴリと同名表情、プリセット、ZIP v6・両コピ
 	];
 	expect(copies).toHaveLength(4);
 	for (const x of copies) {
-		expect(x.categories[3].parent).toBe(x.categories[1].id);
-		expect(x.categories[4].parent).toBe(x.categories[2].id);
-		expect(x.presets[0].slots[1].category).toBe(x.categories[3].id);
-		expect(x.faces.map((y) => y.category)).toEqual(
-			[1, 3, 4].map((i) => x.categories[i].id),
-		);
+		expect(x.categories.filter((c) => c.name === "通常")).toHaveLength(1);
+		expect(x.faces.map((f) => categoryLabel(x, f.category))).toEqual([
+			"喜",
+			"喜 / 通常",
+			"戦闘服 / 通常",
+		]);
+		expect(x.presets[0].slots[1].category).toBe(x.faces[1].category);
 		expect(x.faces.map((y) => y.name)).toEqual(["笑顔", "笑顔", "笑顔"]);
 		for (const c of updated.categories)
 			expect(JSON.stringify(x)).not.toContain(c.id);
@@ -1301,12 +1317,8 @@ it("AT-F27 カテゴリ改名・所属変更・未使用のみ削除、子・人
 	expect(final.faces).toEqual(w.faces);
 	expect(await rows.get(b.id)).toEqual(b);
 	const [copy] = await restore(await backup(w.id));
-	const child = copy.categories.find((c) => c.parent);
-	expect(child?.parent).toBe(
-		copy.categories.find((c) => c.name === "戦闘服")?.id,
-	);
-	expect(copy.faces[0].category).toBe(child?.id);
-	expect(copy.presets[0].slots[0].category).toBe(child?.id);
+	expect(categoryLabel(copy, copy.faces[0].category)).toBe("戦闘服 / 通常");
+	expect(copy.presets[0].slots[0].category).toBe(copy.faces[0].category);
 });
 
 import { themeOf } from "../src/themes";
@@ -1343,62 +1355,6 @@ it("AT-THEME02 テーマの両コピー・ZIP・旧作品と未知値の安全�
 	expect(themeOf(unknown.work.reading?.theme)).toBe("standard");
 	expect(unknown.work.reading).toEqual({ font: "mincho", size: 19 });
 	expect((await works.get(s.work.id))?.reading).toEqual(reading);
-});
-
-it("AT-F30 親子の複製はカテゴリだけを独立させ、書込途中の失敗では全体を戻す", async () => {
-	const { w, b, asset } = await fixture();
-	const [person, child] = w.categories;
-	const root = { ...child, id: id(), name: "普段着" };
-	const next = { ...root, id: id(), name: "冬服" };
-	const sibling = { ...child, id: id(), name: "通常", parent: root.id };
-	const s = await openWork(w.id, () => {});
-	await s.write({
-		...s.work,
-		categories: [sibling, root, person, next, { ...child, parent: root.id }],
-	});
-	const before = structuredClone(s.work);
-	expect(() => duplicateFaceCategory(s.work, person.id)).toThrow();
-	expect(() => duplicateFaceCategory(s.work, child.id)).toThrow();
-	const copy = duplicateFaceCategory(s.work, root.id);
-	expect(s.work).toEqual(before);
-	const [, original, added, a, c] = copy.categories;
-	expect(original).toEqual(root);
-	expect(added.name).toBe("普段着（コピー）");
-	expect([a.name, c.name]).toEqual(["通常", "喜"]);
-	expect([a.parent, c.parent]).toEqual([added.id, added.id]);
-	expect(
-		new Set([...before.categories, added, a, c].map((x) => x.id)).size,
-	).toBe(before.categories.length + 3);
-	const cache = await sizes.get(w.id);
-	const fault = vi.spyOn(sizes, "put").mockRejectedValueOnce(Error("保存失敗"));
-	await expect(s.write(copy)).rejects.toThrow("保存失敗");
-	fault.mockRestore();
-	expect(await works.get(w.id)).toEqual(before);
-	expect(await sizes.get(w.id)).toEqual(cache);
-	expect(s.work).toEqual(before);
-	await s.write(copy);
-	const reopened = await openWork(w.id, () => {});
-	expect(reopened.work.categories).toEqual(copy.categories);
-	expect(reopened.work.faces).toEqual(w.faces);
-	expect(reopened.work.presets).toEqual(w.presets);
-	expect(reopened.work.images).toEqual(w.images);
-	expect(reopened.all).toEqual([b]);
-	expect(await assets.toArray()).toEqual([asset]);
-	const changed = changeCategory(reopened.work, a, {
-		name: "朝",
-		parent: added.id,
-	});
-	expect(changed.categories.find((x) => x.id === sibling.id)).toEqual(sibling);
-	const empty = duplicateFaceCategory(changed, next.id);
-	expect(empty.categories).toHaveLength(changed.categories.length + 1);
-	const [restored] = await restore(await backup(w.id));
-	const parent = restored.categories.find((x) => x.name === added.name);
-	expect(parent?.id).not.toBe(added.id);
-	expect(
-		restored.categories
-			.filter((x) => x.parent === parent?.id)
-			.map((x) => x.name),
-	).toEqual(["通常", "喜"]);
 });
 
 it("AT-F32 孫の所属・配置・複製・ZIP v8・両コピーと循環、階層超過、兄弟重複", async () => {
@@ -1440,26 +1396,7 @@ it("AT-F32 孫の所属・配置・複製・ZIP v8・両コピーと循環、階
 		...p,
 		slots: p.slots.map((x) => ({ ...x, category: leaf.id })),
 	}));
-	const copy = duplicateFaceCategory(assigned, root.id);
-	const copies = copy.categories.filter(
-		(c) => !assigned.categories.some((o) => c.id === o.id),
-	);
-	expect(copies.map((c) => c.name)).toEqual([
-		"喜（コピー）",
-		"夜",
-		"笑顔",
-		"朝",
-		"笑顔",
-		"通常",
-	]);
-	expect(copies.map((c) => c.parent)).toEqual([
-		undefined,
-		copies[0].id,
-		copies[1].id,
-		copies[0].id,
-		copies[3].id,
-		copies[3].id,
-	]);
+	const copy = assigned;
 	await s.write(copy);
 	expect(await rows.get(b.id)).toEqual(b);
 	expect(await sizes.get(w.id)).toEqual(await recalculate(w.id));
@@ -1475,106 +1412,88 @@ it("AT-F32 孫の所属・配置・複製・ZIP v8・両コピーと循環、階
 		...(await restore(one)),
 		...(await restore(all)),
 	].filter((x) => x.faces.length)) {
-		const cats = x.categories;
-		expect(cats.map((c) => c.name)).toEqual(copy.categories.map((c) => c.name));
-		for (const [i, c] of copy.categories.entries()) {
-			expect(cats[i].id).not.toBe(c.id);
-			expect(cats[i].parent).toBe(
-				cats[copy.categories.findIndex((x) => x.id === c.parent)]?.id,
-			);
-		}
-		const target = cats[copy.categories.indexOf(leaf)].id;
-		expect(x.faces[0].category).toBe(target);
-		expect(x.presets[0].slots[0].category).toBe(target);
+		expect(x.categories.filter((c) => c.name === "笑顔")).toHaveLength(1);
+		expect(categoryLabel(x, x.faces[0].category)).toBe("喜 / 朝 / 笑顔");
+		expect(x.presets[0].slots[0].category).toBe(x.faces[0].category);
+		for (const c of copy.categories)
+			expect(JSON.stringify(x)).not.toContain(c.id);
 	}
 });
-
-it("AT-F34 枝ごとの移動・ツリー順・失敗時のロールバック・ID参照・ZIP復元", async () => {
+it("AT-AX01 独立軸の追加・並べ替え・衝突拒否・部分一括設定とZIP v9、両コピー", async () => {
 	const { w, b, asset } = await fixture();
-	const [person, faceCat] = w.categories;
-	const source = { ...faceCat, id: id(), name: "春" };
-	const target = { ...source, id: id(), name: "秋" };
-	const first = { ...source, id: id(), name: "朝", parent: source.id };
-	const branch = { ...first, id: id(), name: "昼" };
-	const leaf = { ...faceCat, parent: branch.id };
-	const existing = { ...first, id: id(), parent: target.id, name: "夜" };
-	const same = { ...first, id: id(), parent: target.id };
+	const initial = migrateAxes(w);
+	const [major, mid, minor] = initial.axes ?? [];
+	let next = changeClassification(initial, "", "", "衣装");
+	const added = next.axes?.at(-1);
+	ensure(added && next.axes);
+	expect(next.faces).toEqual(w.faces);
+	next = changeClassification(next, mid.id, "", "笑顔");
+	const item = next.categories.at(-1);
+	ensure(item);
+	const assigned = applyChoices(next, w.faces[0].category, {
+		[mid.id]: item.id,
+	});
+	next = categorize(next, w.people[0].id, new Set([w.faces[0].id]), assigned);
+	const faceOnly = next;
+	expect(() =>
+		changeClassification(faceOnly, major.id, item.id, "笑顔"),
+	).toThrow("重複");
+	next = {
+		...next,
+		presets: next.presets.map((p) => ({
+			...p,
+			slots: p.slots.map((x) => ({ ...x, category: assigned })),
+		})),
+	};
+	const presetOnly = { ...next, faces: w.faces };
+	expect(() =>
+		changeClassification(presetOnly, major.id, item.id, "笑顔"),
+	).toThrow("重複");
+	next = changeClassification(next, minor.id, item.id, "微笑");
+	next = changeClassification(next, "", minor.id, "感情");
+	ensure(next.axes);
+	next = { ...next, axes: moveVisible(next.axes, next.axes, 2, 0) };
+	expect(categoryLabel(next, assigned)).toBe("微笑 / 喜");
+	const partial = categorize(next, w.people[0].id, new Set([w.faces[0].id]), {
+		[minor.id]: "",
+	});
+	expect(partial.faces[0].category).toBe(w.faces[0].category);
+	expect(choicesFor(itemIndex(next), assigned)).toEqual({
+		[major.id]: w.faces[0].category,
+		[minor.id]: item.id,
+	});
 	const s = await openWork(w.id, () => {});
-	await s.write({
-		...w,
-		categories: [person, leaf, source, first, branch, target, existing],
-	});
-	const initial = s.work;
-	const move = (ids: string[], dest: string) =>
-		moveFaceCategories(initial, new Set(ids), dest);
-	const promoted = changeCategory(initial, branch, {
-		name: branch.name,
-		parent: "",
-	});
-	expect(promoted.categories.at(-1)).toEqual({
-		...source,
-		id: branch.id,
-		name: branch.name,
-	});
-	expect(promoted.categories.find((x) => x.id === leaf.id)).toEqual(leaf);
-	const moved = changeCategory(
-		promoted,
-		promoted.categories[promoted.categories.length - 1],
-		{ name: branch.name, parent: target.id },
-	);
-	expect(moved.categories.at(-1)?.parent).toBe(target.id);
-	expect(moved.categories.find((c) => c.id === leaf.id)).toEqual(leaf);
-	for (const dest of [branch.id, leaf.id, existing.id, person.id, id()])
-		expect(() => move([branch.id], dest)).toThrow();
-	expect(() => move([source.id], target.id)).toThrow();
-	expect(() => move([person.id, leaf.id], "")).toThrow();
-	expect(() => move([first.id, branch.id], "")).not.toThrow();
-	const conflict = { ...initial, categories: [...initial.categories, same] };
-	expect(() =>
-		moveFaceCategories(conflict, new Set([branch.id, first.id]), target.id),
-	).toThrow("重複");
-	expect(() =>
-		moveFaceCategories(conflict, new Set([first.id, same.id]), ""),
-	).toThrow("重複");
-	const next = move([leaf.id, branch.id, first.id], target.id);
-	expect(
-		next.categories.filter((c) => c.parent === target.id).map((c) => c.id),
-	).toEqual([existing.id, first.id, branch.id]);
-	expect(next.categories.find((c) => c.id === leaf.id)).toEqual(leaf);
-	const before = await snapshot(),
-		size = await sizes.get(w.id);
-	const fail = vi.spyOn(sizes, "put").mockRejectedValueOnce(Error("容量不足"));
+	const before = await snapshot();
+	const fault = vi.spyOn(sizes, "put").mockRejectedValueOnce(Error("容量不足"));
 	await expect(s.write(next)).rejects.toThrow("容量不足");
-	fail.mockRestore();
-	expect(s.work).toEqual(initial);
+	fault.mockRestore();
 	expect(await snapshot()).toEqual(before);
-	expect(await sizes.get(w.id)).toEqual(size);
 	await s.write(next);
-	const reopened = await openWork(w.id, () => {});
-	expect(reopened.work.categories).toEqual(next.categories);
-	expect(reopened.work.faces).toEqual(w.faces);
-	expect(reopened.work.presets).toEqual(w.presets);
-	expect(reopened.work.people).toEqual(w.people);
-	expect(reopened.all).toEqual([b]);
+	expect((await openWork(w.id, () => {})).work.categories).toEqual(
+		next.categories,
+	);
+	expect(await rows.get(b.id)).toEqual(b);
 	expect(await assets.get(asset.id)).toEqual(asset);
 	expect(await sizes.get(w.id)).toEqual(await recalculate(w.id));
-	for (const zip of [await backup(w.id), await backup()]) {
-		const restored = (await restore(zip)).find((x) => x.faces.length);
-		ensure(restored);
-		const find = (name: string) =>
-			restored.categories.find((x) => x.name === name);
-		expect(find(leaf.name)?.parent).toBe(find("昼")?.id);
-		expect(
-			restored.categories
-				.filter((c) => c.parent === find("秋")?.id)
-				.map((c) => c.name),
-		).toEqual(["夜", "朝", "昼"]);
-		expect(restored.faces[0].category).toBe(find(leaf.name)?.id);
-		expect(restored.presets[0].slots[0].category).toBe(
-			restored.faces[0].category,
-		);
-		expect((await openWork(restored.id, () => {})).all[0].dialogue?.face).toBe(
-			restored.faces[0].id,
-		);
+	const zip = await backup(w.id);
+	expect(new TextDecoder().decode(await zip.arrayBuffer())).toContain(
+		'"formatVersion":9',
+	);
+	for (const copy of [
+		await copyWork(w.id, "全", false),
+		await copyWork(w.id, "素材", true),
+		...(await restore(zip)),
+		...(await restore(await backup())),
+	].filter((c) => c.faces.length)) {
+		expect(copy.axes?.map((a) => a.name)).toEqual([
+			"感情",
+			"大項目",
+			"中項目",
+			"衣装",
+		]);
+		expect(categoryLabel(copy, copy.faces[0].category)).toBe("微笑 / 喜");
+		expect(copy.presets[0].slots[0].category).toBe(copy.faces[0].category);
+		for (const e of [...(next.axes ?? []), ...next.categories, ...next.faces])
+			expect(JSON.stringify(copy)).not.toContain(e.id);
 	}
 });
