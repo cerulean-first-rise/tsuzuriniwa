@@ -29,6 +29,7 @@ import {
 	expressionKey,
 	categoryLabel,
 	changeCategory,
+	duplicateFaceCategory,
 	categoryInUse,
 	categorize,
 } from "./domain";
@@ -419,6 +420,21 @@ function CategoryManager({
 				>
 					キャンセル
 				</button>
+				{group === "表情" && !item.parent && (
+					<button
+						type="button"
+						className="primary"
+						disabled={draft.name !== item.name || !!draft.parent}
+						onClick={() =>
+							s.run(async () => {
+								await s.write(duplicateFaceCategory(w, item.id));
+								edit(undefined);
+							})
+						}
+					>
+						複製
+					</button>
+				)}
 				{reason ? (
 					<small>{reason}。削除できません。</small>
 				) : (

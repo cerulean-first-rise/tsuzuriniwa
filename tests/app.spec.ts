@@ -5018,3 +5018,69 @@ test("AT-UI05 作品棚だけに保存案内を表示し、共通ページは別
 	await tap("‹ 作品棚");
 	await expect(notice).toBeVisible();
 });
+
+test("AT-F31 親だけに複製を表示し、重複回避・直後の順・独立した改名・再読込を確認", async ({
+	page: p,
+}) => {
+	test.setTimeout(90000);
+	await p.setViewportSize({ width: 320, height: 740 });
+	const { create, tap, fill, btn } = ui(p);
+	await create();
+	async function manage() {
+		await tap("人物・顔グラ管理");
+		await tap("表情");
+		await p.getByText("表情カテゴリの管理", { exact: true }).click();
+	}
+	await manage();
+	const edit = (name: string) => tap(`表情カテゴリ「${name}」を編集`);
+	for (const n of ["普段着", "戦闘服"]) {
+		await fill("表情カテゴリ名", n);
+		await tap("カテゴリ追加");
+	}
+	await p
+		.getByLabel("親カテゴリ", { exact: true })
+		.selectOption({ label: "普段着" });
+	for (const n of ["喜び", "通常"]) {
+		await fill("表情カテゴリ名", n);
+		await tap("子カテゴリ追加");
+	}
+	await expect(btn("複製")).toHaveCount(0);
+	await edit("普段着 / 喜び");
+	await expect(btn("複製")).toHaveCount(0);
+	await tap("キャンセル");
+	for (const suffix of ["", "2", "3"]) {
+		await edit("普段着");
+		await tap("複製");
+		await expect(
+			btn(`表情カテゴリ「普段着（コピー${suffix}） / 通常」を編集`),
+		).toBeVisible();
+	}
+	await edit("普段着（コピー） / 喜び");
+	await fill("変更後のカテゴリ名", "笑顔");
+	await tap("カテゴリを保存");
+	await expect(
+		btn("表情カテゴリ「普段着（コピー） / 笑顔」を編集"),
+	).toBeVisible();
+	await p.reload();
+	await p.locator(".book .link").click();
+	await manage();
+	const list = p.getByLabel("表情絞り込み").locator("option");
+	await expect(list).toHaveText([
+		"全カテゴリ",
+		"未分類",
+		"普段着",
+		"普段着 / 喜び",
+		"普段着 / 通常",
+		...["3", "2", ""].flatMap((suffix) => {
+			const root = `普段着（コピー${suffix}）`;
+			return [root, `${root} / ${suffix ? "喜び" : "笑顔"}`, `${root} / 通常`];
+		}),
+		"戦闘服",
+	]);
+	await edit("戦闘服");
+	await fill("変更後のカテゴリ名", "仮");
+	await expect(btn("複製")).toBeDisabled();
+	expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		320,
+	);
+});
