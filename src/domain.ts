@@ -793,15 +793,15 @@ export function changeCategory(
 }
 
 export function duplicateFaceCategory(w: Work, key: string): Work {
-	const roots = w.categories.filter((c) => c.type === "表情" && !c.parent);
-	const source = roots.find((c) => c.id === key);
-	ensure(source, "複製する表情の親カテゴリを選び直してください");
-	const names = new Set(roots.map((c) => c.name.trim()));
+	const tree = categoryTree(w.categories.filter((c) => c.type === "表情"));
+	const source = w.categories.find((c) => c.id === key && c.type === "表情");
+	ensure(source && tree.has(key), "子を持つ表情カテゴリを選び直してください");
+	const siblings = tree.get(source.parent ?? "") ?? [];
+	const names = new Set(siblings.map((c) => c.name.trim()));
 	let name = `${source.name}（コピー）`;
 	for (let n = 2; names.has(name.trim()); n++)
 		name = `${source.name}（コピー${n}）`;
 	const parent = { ...source, id: id(), name };
-	const tree = categoryTree(w.categories);
 	const children: Category[] = [];
 	function copyDescendants(from: string, to: string) {
 		for (const child of tree.get(from) ?? []) {

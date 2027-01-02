@@ -1389,8 +1389,7 @@ it("AT-F30 親子の複製はカテゴリだけを独立させ、書込途中の
 		parent: added.id,
 	});
 	expect(changed.categories.find((x) => x.id === sibling.id)).toEqual(sibling);
-	const empty = duplicateFaceCategory(changed, next.id);
-	expect(empty.categories).toHaveLength(changed.categories.length + 1);
+	expect(() => duplicateFaceCategory(changed, next.id)).toThrow("子を持つ");
 	const [restored] = await restore(await backup(w.id));
 	const parent = restored.categories.find((x) => x.name === added.name);
 	expect(parent?.id).not.toBe(added.id);
@@ -1576,5 +1575,71 @@ it("AT-F34 枝ごとの移動・ツリー順・失敗時のロールバック・
 		expect((await openWork(restored.id, () => {})).all[0].dialogue?.face).toBe(
 			restored.faces[0].id,
 		);
+	}
+});
+
+it("AT-F36 中間の枝の複製は同じ所属内で採番し、元の参照・画像・順序を維持する", async () => {
+	const { w, b, asset } = await fixture();
+	const [person, used] = w.categories;
+	const root = { ...used, id: id(), name: "旅装" };
+	const other = { ...root, id: id(), name: "普段着" };
+	const branch = { ...root, id: id(), parent: root.id, name: "朝" };
+	const foreign = {
+		...branch,
+		id: id(),
+		parent: other.id,
+		name: "朝（コピー）",
+	};
+	const after = { ...branch, id: id(), name: "夜" };
+	const leaf = { ...used, parent: branch.id };
+	const first = { ...leaf, id: id(), name: "通常" };
+	const original = {
+		...w,
+		categories: [person, first, root, branch, other, foreign, after, leaf],
+	};
+	const s = await openWork(w.id, () => {});
+	await s.write(original);
+	const before = structuredClone(s.work);
+	const once = duplicateFaceCategory(s.work, branch.id);
+	const twice = duplicateFaceCategory(once, branch.id);
+	expect(s.work).toEqual(before);
+	expect(
+		twice.categories.filter((c) => c.parent === root.id).map((c) => c.name),
+	).toEqual(["朝", "朝（コピー2）", "朝（コピー）", "夜"]);
+	expect(
+		twice.categories.filter((c) =>
+			before.categories.some((o) => o.id === c.id),
+		),
+	).toEqual(before.categories);
+	expect(new Set(twice.categories.map((c) => c.id)).size).toBe(
+		before.categories.length + 6,
+	);
+	await s.write(twice);
+	const reopened = await openWork(w.id, () => {});
+	expect(reopened.work.categories).toEqual(twice.categories);
+	expect(reopened.work.images).toEqual(w.images);
+	expect(reopened.work.faces).toEqual(w.faces);
+	expect(reopened.work.presets).toEqual(w.presets);
+	expect(reopened.all).toEqual([b]);
+	expect(await assets.toArray()).toEqual([asset]);
+	const [restored] = await restore(await backup(w.id));
+	for (const work of [reopened.work, restored]) {
+		const top = work.categories.find((c) => c.name === root.name);
+		const children = work.categories.filter((c) => c.parent === top?.id);
+		expect(children.map((c) => c.name)).toEqual([
+			"朝",
+			"朝（コピー2）",
+			"朝（コピー）",
+			"夜",
+		]);
+		for (const c of children.slice(0, 3))
+			expect(
+				work.categories.filter((x) => x.parent === c.id).map((x) => x.name),
+			).toEqual(["通常", "喜"]);
+		const assigned = work.categories.find(
+			(c) => c.id === work.faces[0].category,
+		);
+		expect(assigned?.parent).toBe(children[0].id);
+		expect(work.presets[0].slots[0].category).toBe(assigned?.id);
 	}
 });

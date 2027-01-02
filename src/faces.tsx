@@ -482,11 +482,13 @@ function CategoryManager({
 				>
 					キャンセル
 				</button>
-				{group === "表情" && !item.parent && (
+				{group === "表情" && tree.has(item.id) && (
 					<button
 						type="button"
 						className="primary"
-						disabled={draft.name !== item.name || !!draft.parent}
+						disabled={
+							draft.name !== item.name || draft.parent !== (item.parent ?? "")
+						}
 						onClick={() =>
 							s.run(async () => {
 								await s.write(duplicateFaceCategory(w, item.id));
