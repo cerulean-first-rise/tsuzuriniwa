@@ -981,3 +981,8 @@ aside.chapter-alert {
 .face-levels {display:flex;gap:4px;min-width:0;flex:1 1 44%}
 .face-levels:has(select + select) {flex-basis:100%}
 .face-levels select {flex:1 1 0;min-width:0;padding-inline:4px}
+
+.move-node {border-top:1px solid var(--line);min-width:0}
+.move-choice {display:flex;align-items:center;gap:10px;min-height:48px;margin:0;padding:4px 8px;overflow-wrap:anywhere}
+.move-choice:has(:checked) {background:var(--chosen);box-shadow:inset 0 0 0 2px var(--selection);border-radius:8px}
+.move-choice input {flex:none;width:20px;height:20px;accent-color:var(--selection)}
