@@ -705,3 +705,28 @@ export function changeCategory(
 	validate(next, []);
 	return next;
 }
+
+export function duplicateFaceCategory(w: Work, key: string): Work {
+	const roots = w.categories.filter((c) => c.type === "表情" && !c.parent);
+	const source = roots.find((c) => c.id === key);
+	ensure(source, "複製する表情の親カテゴリを選び直してください");
+	const names = new Set(roots.map((c) => c.name.trim()));
+	let name = `${source.name}（コピー）`;
+	for (let n = 2; names.has(name.trim()); n++)
+		name = `${source.name}（コピー${n}）`;
+	const parent = { ...source, id: id(), name };
+	// Children can be interleaved with other groups after a reorder.
+	const children = w.categories
+		.filter((c) => c.parent === key)
+		.map((c) => ({ ...c, id: id(), parent: parent.id }));
+	const at = w.categories.indexOf(source) + 1;
+	return {
+		...w,
+		categories: [
+			...w.categories.slice(0, at),
+			parent,
+			...children,
+			...w.categories.slice(at),
+		],
+	};
+}

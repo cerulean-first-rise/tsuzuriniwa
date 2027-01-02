@@ -24,6 +24,7 @@ import {
 	registerLayout,
 	categorize,
 	changeCategory,
+	duplicateFaceCategory,
 	type Work,
 } from "../src/domain";
 
@@ -1330,4 +1331,60 @@ it("AT-THEME02 テーマの両コピー・ZIP・旧作品と未知値の安全�
 	expect(themeOf(unknown.work.reading?.theme)).toBe("standard");
 	expect(unknown.work.reading).toEqual({ font: "mincho", size: 19 });
 	expect((await works.get(s.work.id))?.reading).toEqual(reading);
+});
+
+it("AT-F30 親子の複製はカテゴリだけを独立させ、書込途中の失敗では全体を戻す", async () => {
+	const { w, b, asset } = await fixture();
+	const [person, child] = w.categories;
+	const root = { ...child, id: id(), name: "普段着" };
+	const next = { ...root, id: id(), name: "冬服" };
+	const sibling = { ...child, id: id(), name: "通常", parent: root.id };
+	const s = await openWork(w.id, () => {});
+	await s.write({
+		...s.work,
+		categories: [sibling, root, person, next, { ...child, parent: root.id }],
+	});
+	const before = structuredClone(s.work);
+	expect(() => duplicateFaceCategory(s.work, person.id)).toThrow();
+	expect(() => duplicateFaceCategory(s.work, child.id)).toThrow();
+	const copy = duplicateFaceCategory(s.work, root.id);
+	expect(s.work).toEqual(before);
+	const [, original, added, a, c] = copy.categories;
+	expect(original).toEqual(root);
+	expect(added.name).toBe("普段着（コピー）");
+	expect([a.name, c.name]).toEqual(["通常", "喜"]);
+	expect([a.parent, c.parent]).toEqual([added.id, added.id]);
+	expect(
+		new Set([...before.categories, added, a, c].map((x) => x.id)).size,
+	).toBe(before.categories.length + 3);
+	const cache = await sizes.get(w.id);
+	const fault = vi.spyOn(sizes, "put").mockRejectedValueOnce(Error("保存失敗"));
+	await expect(s.write(copy)).rejects.toThrow("保存失敗");
+	fault.mockRestore();
+	expect(await works.get(w.id)).toEqual(before);
+	expect(await sizes.get(w.id)).toEqual(cache);
+	expect(s.work).toEqual(before);
+	await s.write(copy);
+	const reopened = await openWork(w.id, () => {});
+	expect(reopened.work.categories).toEqual(copy.categories);
+	expect(reopened.work.faces).toEqual(w.faces);
+	expect(reopened.work.presets).toEqual(w.presets);
+	expect(reopened.work.images).toEqual(w.images);
+	expect(reopened.all).toEqual([b]);
+	expect(await assets.toArray()).toEqual([asset]);
+	const changed = changeCategory(reopened.work, a, {
+		name: "朝",
+		parent: added.id,
+	});
+	expect(changed.categories.find((x) => x.id === sibling.id)).toEqual(sibling);
+	const empty = duplicateFaceCategory(changed, next.id);
+	expect(empty.categories).toHaveLength(changed.categories.length + 1);
+	const [restored] = await restore(await backup(w.id));
+	const parent = restored.categories.find((x) => x.name === added.name);
+	expect(parent?.id).not.toBe(added.id);
+	expect(
+		restored.categories
+			.filter((x) => x.parent === parent?.id)
+			.map((x) => x.name),
+	).toEqual(["通常", "喜"]);
 });
