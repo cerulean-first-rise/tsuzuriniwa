@@ -1,25 +1,78 @@
 import { useState } from "react";
-import type { Work } from "./domain";
+import { categoryTree, type Work } from "./domain";
 
 export type Category = Work["categories"][number];
 export function categories(w: Work, type: Category["type"]) {
-	const members = w.categories.filter((c) => c.type === type);
-	const children = new Map<string, Category[]>();
-	for (const c of members)
-		if (c.parent) {
-			const siblings = children.get(c.parent) ?? [];
-			siblings.push(c);
-			children.set(c.parent, siblings);
+	const tree = categoryTree(w.categories.filter((c) => c.type === type));
+	const result: (Category & { path: string[]; short: string })[] = [];
+	function walk(key: string, path: string[], names: string[]) {
+		for (const item of tree.get(key) ?? []) {
+			const ids = [...path, item.id],
+				labels = [...names, item.name];
+			result.push({
+				...item,
+				path: ids,
+				short: item.name,
+				name: labels.join(" / "),
+			});
+			walk(item.id, ids, labels);
 		}
-	return members
-		.filter((c) => !c.parent)
-		.flatMap((c) => [
-			c,
-			...(children.get(c.id) ?? []).map((x) => ({
-				...x,
-				name: `${c.name} / ${x.name}`,
-			})),
-		]);
+	}
+	walk("", [], []);
+	return result;
+}
+
+export function FaceFilter({
+	cats,
+	value,
+	select,
+}: {
+	cats: ReturnType<typeof categories>;
+	value: string;
+	select: (id: string) => void;
+}) {
+	const path = cats.find((c) => c.id === value)?.path ?? [];
+	return (
+		<div className="face-levels">
+			<select
+				aria-label="表情絞り込み"
+				value={path[0] ?? value}
+				onChange={(e) => select(e.target.value)}
+			>
+				<option value="*">全カテゴリ</option>
+				<option value="">未分類</option>
+				{cats
+					.filter((c) => !c.parent)
+					.map((c) => (
+						<option key={c.id} value={c.id}>
+							{c.short}
+						</option>
+					))}
+			</select>
+			{path.map((parent, i) => {
+				const children = cats.filter((c) => c.parent === parent);
+				return (
+					children.length > 0 && (
+						<select
+							key={parent}
+							aria-label={i === 0 ? "子カテゴリ絞り込み" : "孫カテゴリ絞り込み"}
+							value={path[i + 1] ?? parent}
+							onChange={(e) => select(e.target.value)}
+						>
+							<option value={parent}>
+								{i === 0 ? "全ての子" : "全ての孫"}
+							</option>
+							{children.map((c) => (
+								<option key={c.id} value={c.id}>
+									{c.short}
+								</option>
+							))}
+						</select>
+					)
+				);
+			})}
+		</div>
+	);
 }
 export function useBatch<T>() {
 	const [selected, set] = useState<Set<T>>();

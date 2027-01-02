@@ -943,7 +943,7 @@ aside.chapter-alert {
 }
 .category-entry span:first-child {overflow-wrap:anywhere}
 .category-entry span:last-child {flex:none; font-size:13px; font-weight:400}
-.category-children {grid-column:1/-1; margin-left:18px; border-left:2px solid var(--line);min-width:0}
+.category-children {grid-column:1/-1; margin-left:12px; border-left:2px solid var(--line);min-width:0}
 .category-edit {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;padding:8px 0}
 .category-manager .order-row:has(> .category-children)> .chapter-grip {align-self:start}
 
@@ -973,3 +973,11 @@ aside.chapter-alert {
 }
 .file-actions > button:first-child {flex: 2 0 auto}
 .file-actions > button:last-child {flex: 1 0 68px}
+
+.category-branch {display:grid;grid-template-columns:44px minmax(0,1fr);align-items:start}
+.category-branch .branch-fold {padding:0;background:transparent;border:none;font-size:20px}
+.category-branch .category-edit {grid-column:1/-1}
+.category-branch:has(.category-edit) .branch-fold {display:none}
+.face-levels {display:flex;gap:4px;min-width:0;flex:1 1 44%}
+.face-levels:has(select + select) {flex-basis:100%}
+.face-levels select {flex:1 1 0;min-width:0;padding-inline:4px}

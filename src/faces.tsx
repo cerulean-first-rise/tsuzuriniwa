@@ -1,7 +1,13 @@
 import { DragGrip } from "./chapter-grip";
 import { PersonEditor, personDraft, type PersonDraft } from "./person-editor";
 import { ImageImport } from "./image-import";
-import { Batch, useBatch, categories, type Category } from "./category-tools";
+import {
+	Batch,
+	FaceFilter,
+	useBatch,
+	categories,
+	type Category,
+} from "./category-tools";
 import { Sheet, type Draft } from "./sheet";
 import {
 	useLayoutEffect,
@@ -28,6 +34,8 @@ import {
 	conflict,
 	expressionKey,
 	categoryLabel,
+	categoryTree,
+	categoryDepth,
 	changeCategory,
 	duplicateFaceCategory,
 	categoryInUse,
@@ -184,7 +192,7 @@ function Filter<T extends Entry & { category: string }>({
 }: {
 	items: T[];
 	manage?: Management;
-	cats: Category[];
+	cats: ReturnType<typeof categories>;
 	bulkPerson?: string;
 	label: "人物" | "表情";
 	children: (x: T) => ReactNode;
@@ -194,7 +202,7 @@ function Filter<T extends Entry & { category: string }>({
 	const batch = useBatch<string>();
 	const bulk = !!bulkPerson && !!manage && label === "表情";
 	const childrenOf = new Set(
-		cats.filter((c) => c.parent === category).map((c) => c.id),
+		cats.filter((c) => c.path.includes(category)).map((c) => c.id),
 	);
 	const results = items.filter(
 		(x) =>
@@ -226,18 +234,22 @@ function Filter<T extends Entry & { category: string }>({
 						if (batch.selected) batch.set(new Set());
 					}}
 				/>
-				<select
-					aria-label={`${label}絞り込み`}
-					value={category}
-					onChange={(e) => {
-						filter(e.target.value);
-						if (batch.selected) batch.set(new Set());
-					}}
-				>
-					<option value="*">全カテゴリ</option>
-					<option value="">未分類</option>
-					<Options items={cats} />
-				</select>
+				{!manage && label === "表情" ? (
+					<FaceFilter cats={cats} value={category} select={filter} />
+				) : (
+					<select
+						aria-label={`${label}絞り込み`}
+						value={category}
+						onChange={(e) => {
+							filter(e.target.value);
+							if (batch.selected) batch.set(new Set());
+						}}
+					>
+						<option value="*">全カテゴリ</option>
+						<option value="">未分類</option>
+						<Options items={cats} />
+					</select>
+				)}
 			</div>
 			{bulk && (
 				<Batch
@@ -313,14 +325,15 @@ function CategoryManager({
 	const w = s.work;
 	const name = value.trim();
 	const [parent, select] = useState("");
-	const roots = w.categories.filter((c) => c.type === group && !c.parent);
-	const tree = new Map<string, Category[]>();
-	for (const c of w.categories)
-		if (c.type === group && c.parent) {
-			const list = tree.get(c.parent) ?? [];
-			list.push(c);
-			tree.set(c.parent, list);
-		}
+	const [folded, fold] = useState(new Set<string>());
+	const tree = categoryTree(w.categories.filter((c) => c.type === group));
+	const roots = tree.get("") ?? [];
+	const paths = categories(w, group);
+	const parents = paths.filter((c) => c.path.length < categoryDepth);
+	const branch = parents.find((c) => c.id === parent);
+	function reveal(path: string[]) {
+		fold((prev) => new Set([...prev].filter((id) => !path.includes(id))));
+	}
 	const children = tree.get(parent) ?? [];
 	function row(item: Category) {
 		const label = categoryLabel(w, item.id);
@@ -344,6 +357,10 @@ function CategoryManager({
 					<span aria-hidden="true">編集</span>
 				</button>
 			);
+		const height = paths.reduce((max, c) => {
+			const i = c.path.indexOf(item.id);
+			return i < 0 ? max : Math.max(max, c.path.length - i);
+		}, 1);
 		const reason =
 			categoryInUse(w, item.id) ||
 			(pending?.(item.id) ? "未保存の表情が使用中です" : "");
@@ -359,7 +376,10 @@ function CategoryManager({
 				ensure(next || !pending?.(item.id), "未保存の表情が使用中です");
 				const result = changeCategory(w, item, next);
 				await s.write(result);
-				if (parent === item.id && (!next || next.parent)) select("");
+				if (!next || next.parent !== (item.parent ?? "")) {
+					if (branch?.path.includes(item.id)) select("");
+					reveal(parents.find((c) => c.id === next?.parent)?.path ?? []);
+				}
 				if (!next) removed(item.id);
 				edit(undefined);
 			});
@@ -377,7 +397,7 @@ function CategoryManager({
 						}}
 					/>
 				</label>
-				{group === "表情" && !tree.has(item.id) && (
+				{group === "表情" && height < categoryDepth && (
 					<label>
 						所属
 						<select
@@ -389,8 +409,12 @@ function CategoryManager({
 							}}
 						>
 							<option value="">親カテゴリ</option>
-							{roots
-								.filter((x) => x.id !== item.id)
+							{parents
+								.filter(
+									(x) =>
+										!x.path.includes(item.id) &&
+										x.path.length + height <= categoryDepth,
+								)
 								.map((x) => (
 									<option value={x.id} key={x.id}>
 										{x.name}の子
@@ -445,6 +469,52 @@ function CategoryManager({
 			</div>
 		);
 	}
+	function branches(items: Category[]): ReactNode {
+		return (
+			<OrderedRows
+				s={s}
+				label={`${group}カテゴリ`}
+				items={items}
+				locked={locked || !!draft}
+			>
+				{(item) => {
+					const nested = tree.get(item.id);
+					if (!nested) return row(item);
+					const open = !folded.has(item.id);
+					return (
+						<>
+							<div className="category-branch">
+								<button
+									type="button"
+									className="branch-fold"
+									aria-expanded={open}
+									aria-label={`${categoryLabel(w, item.id)}を${open ? "折りたたむ" : "展開する"}`}
+									disabled={!!draft}
+									onClick={() => {
+										const next = new Set(folded);
+										if (open) next.add(item.id);
+										else next.delete(item.id);
+										fold(next);
+									}}
+								>
+									{open ? "▾" : "▸"}
+								</button>
+								{row(item)}
+							</div>
+							{open && (
+								<fieldset
+									className="category-children"
+									aria-label={`${categoryLabel(w, item.id)}の子カテゴリ`}
+								>
+									{branches(nested)}
+								</fieldset>
+							)}
+						</>
+					);
+				}}
+			</OrderedRows>
+		);
+	}
 	return (
 		<details className="category-manager">
 			<summary>{group}カテゴリの管理</summary>
@@ -455,7 +525,7 @@ function CategoryManager({
 					onChange={(e) => select(e.target.value)}
 				>
 					<option value="">親カテゴリを管理</option>
-					{roots.map((x) => (
+					{parents.map((x) => (
 						<option key={x.id} value={x.id}>
 							{x.name}
 						</option>
@@ -494,40 +564,19 @@ function CategoryManager({
 									},
 								],
 							});
+							if (branch) reveal(branch.path);
 							setValue("");
 						})
 					}
 				>
-					{parent ? "子カテゴリ追加" : "カテゴリ追加"}
+					{branch?.parent
+						? "孫カテゴリ追加"
+						: parent
+							? "子カテゴリ追加"
+							: "カテゴリ追加"}
 				</button>
 			</div>
-			<OrderedRows
-				s={s}
-				label={`${group}カテゴリ`}
-				items={roots}
-				locked={locked || !!draft}
-			>
-				{(root) => (
-					<>
-						{row(root)}
-						{tree.has(root.id) && (
-							<fieldset
-								className="category-children"
-								aria-label={`${root.name}の子カテゴリ`}
-							>
-								<OrderedRows
-									s={s}
-									label="表情カテゴリ"
-									items={tree.get(root.id) ?? []}
-									locked={locked || !!draft}
-								>
-									{row}
-								</OrderedRows>
-							</fieldset>
-						)}
-					</>
-				)}
-			</OrderedRows>
+			{branches(roots)}
 		</details>
 	);
 }
