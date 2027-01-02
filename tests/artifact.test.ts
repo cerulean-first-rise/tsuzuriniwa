@@ -26,11 +26,19 @@ test("AT-OUT05 DB v3から移行し、HTMLの置換失敗・競合と作品の�
 	});
 	const w = create("ミリアの朝");
 	const b = blank(w.id, w.chapters[0].id, "  朝\n");
+	delete w.axes;
 	await old.table("works").add(w);
 	await old.table("blocks").add(b);
 	old.close();
 	await db.open();
-	expect(db.verno).toBe(4);
+	expect(db.verno).toBe(5);
+	const migrated = await works.get(w.id);
+	expect(migrated?.axes?.map((a) => a.name)).toEqual([
+		"大項目",
+		"中項目",
+		"小項目",
+	]);
+	Object.assign(w, { axes: migrated?.axes });
 	expect(await works.get(w.id)).toEqual(w);
 	expect(await rows.get(b.id)).toEqual(b);
 	expect(await outputs.count()).toBe(0);

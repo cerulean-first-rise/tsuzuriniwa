@@ -19,6 +19,7 @@ import {
 	useLayoutEffect,
 } from "react";
 import { createRoot } from "react-dom/client";
+import { Axes } from "./axes";
 import { create, id, ensure, type Work } from "./domain";
 import { addWork, list, openWork, rows, type Session } from "./store";
 import { Editor, Reader, jump } from "./pages";
@@ -480,6 +481,8 @@ function App() {
 									window.scrollTo(0, 0);
 								}}
 							/>
+						) : page === "表情分類管理" ? (
+							<Axes s={s} />
 						) : page === "作品設定" ? (
 							<Settings lock={lock} s={s} loading={fontState === "loading"} />
 						) : page === "作品出力" ? (
@@ -574,6 +577,13 @@ function Chapters({
 			<div className="row">
 				<button type="button" onClick={() => go("素材")}>
 					人物・顔グラ管理
+				</button>
+				<button
+					type="button"
+					disabled={locked}
+					onClick={() => go("表情分類管理")}
+				>
+					表情分類管理
 				</button>
 				<button type="button" disabled={locked} onClick={() => go("作品設定")}>
 					<span aria-hidden="true">⚙ </span>作品設定

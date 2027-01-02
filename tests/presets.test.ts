@@ -17,6 +17,7 @@ test("AT-FP05 v1から既存作品・ブロック・割当・元画像を維持�
 		.version(1)
 		.stores({ works: "id", blocks: "id,workId", assets: "id,workId" });
 	const { presets, ...w } = create("旧作");
+	delete w.axes;
 	const base = { workId: w.id, name: "元", category: "" };
 	w.people.push({ ...base, id: "p", standard: "人物", aliases: [] });
 	w.images.push({ ...base, id: "i", width: 10, height: 10, rows: 1, cols: 1 });
@@ -36,15 +37,21 @@ test("AT-FP05 v1から既存作品・ブロック・割当・元画像を維持�
 		mime: "image/png",
 		bytes: new Uint8Array([1, 2, 3]).buffer,
 	};
+	delete w.axes;
 	await old.table("works").add(w);
 	await old.table("blocks").add(b);
 	await old.table("assets").add(file);
 	old.close();
 	const s = await openWork(w.id, () => {});
-	expect(s.work).toEqual({ ...w, presets });
+	expect(s.work.axes?.map((a) => a.name)).toEqual([
+		"大項目",
+		"中項目",
+		"小項目",
+	]);
+	expect(s.work).toEqual({ ...w, presets, axes: s.work.axes });
 	expect(s.all).toEqual([b]);
 	expect(await assets.get("i")).toEqual(file);
-	expect(db.verno).toBe(4);
+	expect(db.verno).toBe(5);
 });
 test("AT-FP06 端数のある3列2行、未使用マス、範囲・重複・所属の検証", () => {
 	const w = create("試験"),

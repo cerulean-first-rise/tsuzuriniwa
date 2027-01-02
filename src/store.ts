@@ -1,4 +1,4 @@
-import { originals as allImages } from "./domain";
+import { migrateAxes, originals as allImages } from "./domain";
 import { refreshChecks } from "./checks";
 import {
 	chapterChange,
@@ -31,6 +31,18 @@ db.version(2)
 	);
 db.version(3).stores({ capacity: "id" });
 db.version(4).stores({ outputs: "id,&token", outputFiles: "id" });
+db.version(5)
+	.stores({ works: "id" })
+	.upgrade(async (tx) => {
+		await tx
+			.table("works")
+			.toCollection()
+			.modify((w: Work) => {
+				Object.assign(w, migrateAxes(w));
+			});
+		// Only derived sizes are invalid. Original files, blocks and published snapshots stay intact.
+		await tx.table("capacity").clear();
+	});
 export type Artifact = {
 	id: string;
 	token: string;

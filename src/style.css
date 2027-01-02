@@ -943,9 +943,7 @@ aside.chapter-alert {
 }
 .category-entry span:first-child {overflow-wrap:anywhere}
 .category-entry span:last-child {flex:none; font-size:13px; font-weight:400}
-.category-children {grid-column:1/-1; margin-left:12px; border-left:2px solid var(--line);min-width:0}
 .category-edit {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;padding:8px 0}
-.category-manager .order-row:has(> .category-children)> .chapter-grip {align-self:start}
 
 .theme-options {
  margin: 10px 0 0;
@@ -974,15 +972,12 @@ aside.chapter-alert {
 .file-actions > button:first-child {flex: 2 0 auto}
 .file-actions > button:last-child {flex: 1 0 68px}
 
-.category-branch {display:grid;grid-template-columns:44px minmax(0,1fr);align-items:start}
-.category-branch .branch-fold {padding:0;background:transparent;border:none;font-size:20px}
-.category-branch .category-edit {grid-column:1/-1}
-.category-branch:has(.category-edit) .branch-fold {display:none}
-.face-levels {display:flex;gap:4px;min-width:0;flex:1 1 44%}
-.face-levels:has(select + select) {flex-basis:100%}
-.face-levels select {flex:1 1 0;min-width:0;padding-inline:4px}
-
-.move-node {border-top:1px solid var(--line);min-width:0}
-.move-choice {display:flex;align-items:center;gap:10px;min-height:48px;margin:0;padding:4px 8px;overflow-wrap:anywhere}
-.move-choice:has(:checked) {background:var(--chosen);box-shadow:inset 0 0 0 2px var(--selection);border-radius:8px}
-.move-choice input {flex:none;width:20px;height:20px;accent-color:var(--selection)}
+.axis-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:6px;max-height:28dvh;overflow:auto;padding:4px 2px}
+.axis-fields,.axis-items {min-width:0;overflow-wrap:anywhere}
+.axis-fields select {margin:3px 0 0;min-width:0;width:100%;padding-inline:6px}
+.axis-items,.axis-form {grid-column:1/-1;min-width:0}
+.axis-manager .card {padding:10px}
+.axis-manager .order-row:has(>.axis-form)>.chapter-grip {display:none}
+.axis-manager .order-row:has(>.axis-items)>.chapter-grip {align-self:start}
+.axis-items {margin:4px 0 0 12px}
+.axis-form {padding:8px; background:var(--choice);border-radius:10px}

@@ -51,12 +51,20 @@ it("AT-SIZE01 v2の正本を維持し、初回だけ本文と画像を読み、�
 		mime: "image/png",
 		bytes: new ArrayBuffer(123),
 	};
+	delete w.axes;
 	await old.table("works").add(w);
 	await old.table("blocks").add(block);
 	await old.table("assets").add(a);
 	old.close();
 	await db.open();
-	expect(db.verno).toBe(4);
+	expect(db.verno).toBe(5);
+	const migrated = await works.get(w.id);
+	expect(migrated?.axes?.map((a) => a.name)).toEqual([
+		"大項目",
+		"中項目",
+		"小項目",
+	]);
+	Object.assign(w, { axes: migrated?.axes });
 	const start = (await capacities([w])).get(w.id);
 	expect(start).toMatchObject({
 		imageBytes: 123,
@@ -204,7 +212,11 @@ it("AT-SIZE03 画像・表情・分類・設定とプリセットがある複数
 		await addWork(other);
 		const s = await openWork(w.id, () => {});
 		const entry = (name: string) => ({ name, id: id(), workId: w.id });
-		const category = { ...entry("喜"), type: "表情" as const };
+		const category = {
+			...entry("喜"),
+			type: "表情" as const,
+			axis: w.axes?.[0].id,
+		};
 		const person = {
 			...entry("春"),
 			category: "",

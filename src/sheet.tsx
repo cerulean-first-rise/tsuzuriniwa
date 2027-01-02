@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Batch, categories, useBatch } from "./category-tools";
+import { Batch, Assign, useBatch } from "./category-tools";
 import {
 	categoryLabel,
+	applyChoices,
 	cellOf,
 	ensure,
 	registeredSlots,
@@ -48,7 +49,7 @@ export function Sheet({
 	const [last, remember] = useState("");
 	const batch = useBatch<number>();
 	const [chosen, selectFace] = useState("");
-	const cats = categories(w, "表情");
+
 	const existing = registeredSlots(w, a, person);
 	const representatives = new Map<number, Face>();
 	const options: Face[] = [];
@@ -222,10 +223,14 @@ export function Sheet({
 			<Batch
 				batch={batch}
 				ids={eligible}
-				cats={cats}
+				w={w}
 				apply={(ids, category) => {
 					const next = new Map(cells);
-					for (const n of ids) put(next, n, { ...read(n), category });
+					for (const n of ids)
+						put(next, n, {
+							...read(n),
+							category: applyChoices(w, read(n).category, category),
+						});
 					stage(next);
 					batch.set(undefined);
 				}}
@@ -285,21 +290,11 @@ export function Sheet({
 							onChange={(e) => change({ name: e.target.value })}
 						/>
 					</label>
-					<label>
-						表情カテゴリ
-						<select
-							aria-label="表情カテゴリ"
-							value={current.category}
-							onChange={(e) => change({ category: e.target.value })}
-						>
-							<option value="">未分類</option>
-							{cats.map((c) => (
-								<option value={c.id} key={c.id}>
-									{c.name}
-								</option>
-							))}
-						</select>
-					</label>
+					<Assign
+						w={w}
+						value={current.category}
+						set={(category) => change({ category })}
+					/>
 					{cleared && (
 						<small className="danger">
 							登録済み表情の名前を入力するか、マスの変更を取り消してください。

@@ -3,9 +3,9 @@ import { PersonEditor, personDraft, type PersonDraft } from "./person-editor";
 import { ImageImport } from "./image-import";
 import {
 	Batch,
-	FaceFilter,
+	AxisFields,
+	Assign,
 	useBatch,
-	categories,
 	type Category,
 } from "./category-tools";
 import { Sheet, type Draft } from "./sheet";
@@ -34,12 +34,11 @@ import {
 	conflict,
 	expressionKey,
 	categoryLabel,
-	categoryTree,
-	categoryMovePlan,
-	moveFaceCategories,
-	categoryDepth,
+	choicesFor,
+	itemIndex,
+	type Choices,
+	type Work,
 	changeCategory,
-	duplicateFaceCategory,
 	categoryInUse,
 	categorize,
 } from "./domain";
@@ -188,13 +187,15 @@ function Filter<T extends Entry & { category: string }>({
 	bulkPerson,
 	manage,
 	items,
-	cats,
+	cats = [],
 	label,
+	w,
 	children,
 }: {
 	items: T[];
-	manage?: Management;
-	cats: ReturnType<typeof categories>;
+	w?: Work;
+	manage?: Management | { s: Session };
+	cats?: Category[];
 	bulkPerson?: string;
 	label: "人物" | "表情";
 	children: (x: T) => ReactNode;
@@ -203,19 +204,19 @@ function Filter<T extends Entry & { category: string }>({
 		[category, filter] = useState("*");
 	const batch = useBatch<string>();
 	const bulk = !!bulkPerson && !!manage && label === "表情";
-	const childrenOf = new Set(
-		cats.filter((c) => c.path.includes(category)).map((c) => c.id),
-	);
-	const results = items.filter(
-		(x) =>
-			x.name.includes(query) &&
-			(category === "*" ||
-				category === x.category ||
-				childrenOf.has(x.category)),
-	);
+	const [conditions, setConditions] = useState<Choices>({});
+	const index = w ? itemIndex(w) : undefined;
+	const filters = Object.entries(conditions);
+	const results = items.filter((x) => {
+		if (!x.name.includes(query)) return false;
+		if (!index) return category === "*" || category === x.category;
+		if (!filters.length) return true;
+		const values = choicesFor(index, x.category);
+		return filters.every(([axis, key]) => (values[axis] ?? "") === key);
+	});
 	return (
 		<>
-			{manage && (
+			{manage && "edit" in manage && label === "人物" && (
 				<CategoryManager
 					{...manage}
 					group={label}
@@ -236,9 +237,7 @@ function Filter<T extends Entry & { category: string }>({
 						if (batch.selected) batch.set(new Set());
 					}}
 				/>
-				{!manage && label === "表情" ? (
-					<FaceFilter cats={cats} value={category} select={filter} />
-				) : (
+				{!w && (
 					<select
 						aria-label={`${label}絞り込み`}
 						value={category}
@@ -253,10 +252,21 @@ function Filter<T extends Entry & { category: string }>({
 					</select>
 				)}
 			</div>
-			{bulk && (
+			{w && (
+				<AxisFields
+					w={w}
+					mode="絞り込み"
+					values={conditions}
+					set={(v) => {
+						setConditions(v);
+						if (batch.selected) batch.set(new Set());
+					}}
+				/>
+			)}
+			{bulk && w && (
 				<Batch
 					save
-					cats={cats}
+					w={w}
 					ids={results.map((x) => x.id)}
 					batch={batch}
 					apply={(ids, category) => {
@@ -326,54 +336,9 @@ function CategoryManager({
 }) {
 	const w = s.work;
 	const name = value.trim();
-	const [parent, select] = useState("");
-	const [folded, fold] = useState(new Set<string>());
-	const tree = categoryTree(w.categories.filter((c) => c.type === group));
-	const roots = tree.get("") ?? [];
-	const paths = categories(w, group);
-	const parents = paths.filter((c) => c.path.length < categoryDepth);
-	const branch = parents.find((c) => c.id === parent);
-	function reveal(path: string[]) {
-		fold((prev) => new Set([...prev].filter((id) => !path.includes(id))));
-	}
-	const children = tree.get(parent) ?? [];
-	const selection = useBatch<string>();
-	const selected = selection.selected;
-	const [destination, choose] = useState<string>();
-	const plan = selected ? categoryMovePlan(w, selected) : undefined;
-	function closeMove() {
-		s.clearError();
-		selection.set(undefined);
-		choose(undefined);
-	}
-	function saveMove() {
-		if (!selected || destination === undefined) return;
-		void s.run(async () => {
-			ensure(s.work === w, "カテゴリを選び直してください");
-			await s.write(moveFaceCategories(w, selected, destination));
-			if (branch?.path.some((key) => selected.has(key))) select("");
-			reveal(parents.find((c) => c.id === destination)?.path ?? []);
-			closeMove();
-		});
-	}
+	const roots = w.categories.filter((c) => c.type === "人物");
 	function row(item: Category) {
-		const label = categoryLabel(w, item.id);
-		if (selected)
-			return (
-				<label className="move-choice">
-					<input
-						type="checkbox"
-						aria-label={`${label}を選択`}
-						checked={selected.has(item.id)}
-						onChange={() => {
-							s.clearError();
-							choose(undefined);
-							selection.toggle(item.id);
-						}}
-					/>
-					<span>{item.name}</span>
-				</label>
-			);
+		const label = item.name;
 		if (!draft || draft.original.id !== item.id)
 			return (
 				<button
@@ -394,7 +359,7 @@ function CategoryManager({
 					<span aria-hidden="true">編集</span>
 				</button>
 			);
-		const targets = categoryMovePlan(w, new Set([item.id])).targets;
+
 		const reason =
 			categoryInUse(w, item.id) ||
 			(pending?.(item.id) ? "未保存の表情が使用中です" : "");
@@ -410,10 +375,6 @@ function CategoryManager({
 				ensure(next || !pending?.(item.id), "未保存の表情が使用中です");
 				const result = changeCategory(w, item, next);
 				await s.write(result);
-				if (!next || next.parent !== (item.parent ?? "")) {
-					if (branch?.path.includes(item.id)) select("");
-					reveal(parents.find((c) => c.id === next?.parent)?.path ?? []);
-				}
 				if (!next) removed(item.id);
 				edit(undefined);
 			});
@@ -431,36 +392,6 @@ function CategoryManager({
 						}}
 					/>
 				</label>
-				{group === "表情" && (
-					<label>
-						所属
-						<select
-							aria-label="カテゴリの所属"
-							disabled={!targets.size && !item.parent}
-							value={draft.parent}
-							onChange={(e) => {
-								s.clearError();
-								edit({ ...draft, parent: e.target.value });
-							}}
-						>
-							<option value="">最上位（親カテゴリ）</option>
-							{parents
-								.filter((x) => targets.has(x.id))
-								.map((x) => (
-									<option value={x.id} key={x.id}>
-										{x.name}の子
-									</option>
-								))}
-						</select>
-						{tree.has(item.id) && (
-							<small>
-								{!targets.size && !item.parent
-									? "配下を含めて3階層以内に収まる移動先がありません。"
-									: "配下のカテゴリも一緒に移動します。"}
-							</small>
-						)}
-					</label>
-				)}
 				<button
 					type="button"
 					className="primary wide"
@@ -482,21 +413,6 @@ function CategoryManager({
 				>
 					キャンセル
 				</button>
-				{group === "表情" && !item.parent && (
-					<button
-						type="button"
-						className="primary"
-						disabled={draft.name !== item.name || !!draft.parent}
-						onClick={() =>
-							s.run(async () => {
-								await s.write(duplicateFaceCategory(w, item.id));
-								edit(undefined);
-							})
-						}
-					>
-						複製
-					</button>
-				)}
 				{reason ? (
 					<small>{reason}。削除できません。</small>
 				) : (
@@ -507,182 +423,51 @@ function CategoryManager({
 			</div>
 		);
 	}
-	function branches(items: Category[]): ReactNode {
-		function renderBranch(item: Category): ReactNode {
-			const nested = tree.get(item.id);
-			if (!nested) return row(item);
-			const open = !folded.has(item.id);
-			return (
-				<>
-					<div className="category-branch">
-						<button
-							type="button"
-							className="branch-fold"
-							aria-expanded={open}
-							aria-label={`${categoryLabel(w, item.id)}を${open ? "折りたたむ" : "展開する"}`}
-							disabled={!!draft}
-							onClick={() => {
-								const next = new Set(folded);
-								if (open) next.add(item.id);
-								else next.delete(item.id);
-								fold(next);
-							}}
-						>
-							{open ? "▾" : "▸"}
-						</button>
-						{row(item)}
-					</div>
-					{open && (
-						<fieldset
-							className="category-children"
-							aria-label={`${categoryLabel(w, item.id)}の子カテゴリ`}
-						>
-							{branches(nested)}
-						</fieldset>
-					)}
-				</>
-			);
-		}
-		if (selected)
-			return items.map((item) => (
-				<div key={item.id} className="move-node">
-					{renderBranch(item)}
-				</div>
-			));
-		return (
-			<OrderedRows
-				s={s}
-				label={`${group}カテゴリ`}
-				items={items}
-				locked={locked || !!draft}
-			>
-				{renderBranch}
-			</OrderedRows>
-		);
-	}
 	return (
 		<details className="category-manager">
-			<summary>{group}カテゴリの管理</summary>
-			{selected && plan ? (
-				<>
-					<div className="row">
-						<strong>一括移動</strong>
-						<button type="button" onClick={closeMove}>
-							キャンセル
-						</button>
-					</div>
-					<small>選んだカテゴリとその配下をまとめて移動します。</small>
-					{branches(roots)}
-					<label>
-						移動先
-						<select
-							aria-label="移動先"
-							disabled={!selected.size}
-							value={destination ?? "*"}
-							onChange={(e) => {
-								s.clearError();
-								choose(e.target.value);
-							}}
-						>
-							<option value="*" disabled>
-								移動先を選択
-							</option>
-							<option value="">最上位（親カテゴリ）</option>
-							{parents
-								.filter((x) => plan.targets.has(x.id))
-								.map((c) => (
-									<option key={c.id} value={c.id}>
-										{c.name}
-									</option>
-								))}
-						</select>
-					</label>
-					<button
-						type="button"
-						className="wide primary"
-						disabled={!selected.size || destination === undefined}
-						onClick={saveMove}
-					>
-						配下を含む{plan.covered.size}件を移動
-					</button>
-				</>
-			) : (
-				<>
-					{group === "表情" && (
-						<select
-							aria-label="親カテゴリ"
-							value={parent}
-							onChange={(e) => select(e.target.value)}
-						>
-							<option value="">親カテゴリを管理</option>
-							{parents.map((x) => (
-								<option key={x.id} value={x.id}>
-									{x.name}
-								</option>
-							))}
-						</select>
-					)}
-					<div className="row">
-						<input
-							placeholder={`${group}カテゴリ名`}
-							aria-label={`${group}カテゴリ名`}
-							value={value}
-							onChange={(e) => setValue(e.target.value)}
-						/>
-						<button
-							className="primary"
-							type="button"
-							disabled={!name || !!draft}
-							onClick={() =>
-								s.run(async () => {
-									ensure(
-										!(parent ? children : roots).some(
-											(x) => x.name.trim() === name,
-										),
-										"未登録のカテゴリ名を入力してください",
-									);
-									await s.write({
-										...w,
-										categories: [
-											...w.categories,
-											{
-												workId: w.id,
-												id: id(),
-												name,
-												type: group,
-												...(parent ? { parent } : {}),
-											},
-										],
-									});
-									if (branch) reveal(branch.path);
-									setValue("");
-								})
-							}
-						>
-							{branch?.parent
-								? "孫カテゴリ追加"
-								: parent
-									? "子カテゴリ追加"
-									: "カテゴリ追加"}
-						</button>
-					</div>
-					{group === "表情" && roots.length > 0 && (
-						<button
-							type="button"
-							className="wide"
-							disabled={!!draft}
-							onClick={() => selection.set(new Set())}
-						>
-							一括移動
-						</button>
-					)}
-					{branches(roots)}
-				</>
-			)}
+			<summary>人物カテゴリの管理</summary>
+			<div className="row">
+				<input
+					placeholder="人物カテゴリ名"
+					aria-label="人物カテゴリ名"
+					value={value}
+					onChange={(e) => setValue(e.target.value)}
+				/>
+				<button
+					type="button"
+					className="primary"
+					disabled={!name || !!draft}
+					onClick={() =>
+						s.run(async () => {
+							ensure(
+								!roots.some((c) => c.name.trim() === name),
+								"未登録のカテゴリ名を入力してください",
+							);
+							await s.write({
+								...w,
+								categories: [
+									...w.categories,
+									{ workId: w.id, id: id(), name, type: "人物" },
+								],
+							});
+							setValue("");
+						})
+					}
+				>
+					カテゴリ追加
+				</button>
+			</div>
+			<OrderedRows
+				s={s}
+				items={roots}
+				label="人物カテゴリ"
+				locked={locked || !!draft}
+			>
+				{row}
+			</OrderedRows>
 		</details>
 	);
 }
-
 type FaceDraft = Pick<Face, "id" | "name" | "category"> & { original: Face };
 function FaceEditor({
 	draft,
@@ -752,20 +537,11 @@ function FaceEditor({
 					}}
 				/>
 			</label>
-			<label>
-				表情カテゴリ
-				<select
-					aria-label="登録済みの表情カテゴリ"
-					value={category}
-					onChange={(e) => {
-						s.clearError();
-						update({ ...draft, category: e.target.value });
-					}}
-				>
-					<option value="">未分類</option>
-					<Options items={categories(w, "表情")} />
-				</select>
-			</label>
+			<Assign
+				w={w}
+				value={category}
+				set={(category) => update({ ...draft, category })}
+			/>
 			{error && (
 				<small role="alert" className="danger">
 					{error}
@@ -807,7 +583,7 @@ function FaceList({
 	person: string;
 	active: boolean;
 	edits: Edits;
-	manage: Management;
+	manage: { s: Session };
 	update: (value?: FaceDraft) => void;
 }) {
 	const w = s.work;
@@ -823,7 +599,7 @@ function FaceList({
 				manage={manage}
 				label="表情"
 				items={faces}
-				cats={categories(w, "表情")}
+				w={w}
 			>
 				{(f) => (
 					<button
@@ -898,7 +674,7 @@ export function Library({
 	close: () => void;
 }) {
 	const w = s.work;
-	const cats = categories(w, "人物");
+	const cats = w.categories.filter((c) => c.type === "人物");
 	const categoryNames = new Map(cats.map((c) => [c.id, c.name]));
 	function open(draft: PersonDraft) {
 		remember();
@@ -914,10 +690,8 @@ export function Library({
 
 	const [positions, setPositions] = useState<Record<string, number>>({});
 	const [edits, setEdits] = useState<Edits>({});
-	const peopleEditor = useCategoryEditor(),
-		faceEditor = useCategoryEditor();
-	const [personCategory, setPersonCategory] = useState(""),
-		[faceCategory, setFaceCategory] = useState("");
+	const peopleEditor = useCategoryEditor();
+	const [personCategory, setPersonCategory] = useState("");
 	useLayoutEffect(() => {
 		dirty.current =
 			pendingFiles ||
@@ -932,9 +706,7 @@ export function Library({
 				return d && f && (f.name !== d.name || f.category !== d.category);
 			}) ||
 			!!peopleEditor.draft ||
-			!!faceEditor.draft ||
-			!!personCategory ||
-			!!faceCategory;
+			!!personCategory;
 	});
 	useEffect(() => {
 		function leave(event: BeforeUnloadEvent) {
@@ -1071,17 +843,7 @@ export function Library({
 				{screen === "表情" && selectPerson}
 
 				<FaceList
-					manage={{
-						...faceEditor,
-						pending: (key) =>
-							Object.values(edits).some((x) => x?.category === key) ||
-							Object.values(drafts).some((d) =>
-								Array.from(d.cells.values()).some((x) => x.category === key),
-							),
-						s,
-						value: faceCategory,
-						setValue: setFaceCategory,
-					}}
+					manage={{ s }}
 					active={screen === "表情"}
 					s={s}
 					person={person}
@@ -1214,7 +976,11 @@ export function Picker({
 						章一覧の「人物・顔グラ管理」で人物と表情を登録してください。
 					</small>
 				)}
-				<Filter items={w.people} cats={categories(w, "人物")} label="人物">
+				<Filter
+					items={w.people}
+					cats={w.categories.filter((c) => c.type === "人物")}
+					label="人物"
+				>
 					{(x) => (
 						<button
 							key={x.id}
@@ -1231,7 +997,7 @@ export function Picker({
 				</Filter>
 				<Filter
 					items={w.faces.filter((x) => x.person === person)}
-					cats={categories(w, "表情")}
+					w={w}
 					label="表情"
 				>
 					{(x) => (
